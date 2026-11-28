@@ -26,6 +26,10 @@ const DEFAULT_CAPTIONS = [
   'Snowy Courtyard',
   'Dear WenXin',
 ];
+const PHOTO_OBJECT_POSITIONS: Record<number, string> = {
+  // (Golden Ginkgo, index=4): 
+  4: '58% 38%',
+};
 
 interface PolaroidPageCardProps {
   photoIndex: number;
