@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
   drawCalendar2D,
-  drawChristmasTree2D,
   drawKawaiiStar2D,
   drawPolaroidCluster2D,
   drawRug2D,
@@ -423,12 +422,19 @@ export const RoomDioramaCanvas: React.FC<RoomDioramaCanvasProps> = ({
     lampShadeGlowMesh.material.opacity = lampOnRef.current ? 0.95 : 0;
     scene.add(lampShadeGlowMesh);
 
-    // Star of Bethlehem additive glow at tree apex (lights up with the desk lamp!)
-    const treeStarGlowMesh = makeSpritePlane(warmGlowTex, 2.35, 2.35);
-    treeStarGlowMesh.position.set(3.72, 1.67, 0.22);
+    // Star of Bethlehem additive halo + star flare at tree apex (lights up with the desk lamp!)
+    const treeStarGlowMesh = makeSpritePlane(warmGlowTex, 2.55, 2.55);
+    treeStarGlowMesh.position.set(3.55, 1.72, 0.22);
     treeStarGlowMesh.material.blending = THREE.AdditiveBlending;
-    treeStarGlowMesh.material.opacity = lampOnRef.current ? 0.98 : 0;
+    treeStarGlowMesh.material.opacity = lampOnRef.current ? 1.0 : 0;
     scene.add(treeStarGlowMesh);
+
+    const treeStarCoreMesh = makeSpritePlane(starSpriteTex, 1.15, 1.15);
+    treeStarCoreMesh.position.set(3.55, 1.72, 0.24);
+    treeStarCoreMesh.material.blending = THREE.AdditiveBlending;
+    treeStarCoreMesh.material.color.setHex(0xfff1b8);
+    treeStarCoreMesh.material.opacity = lampOnRef.current ? 0.92 : 0;
+    scene.add(treeStarCoreMesh);
 
     // Left-side Crystal Snow Globe positioned down near the rug's Y level (clickable/pinchable to light up!)
     const crystalPos = new THREE.Vector3(-4.95, -2.05, 0.28);
@@ -523,9 +529,8 @@ export const RoomDioramaCanvas: React.FC<RoomDioramaCanvasProps> = ({
     polaroidsMesh.userData = { interactiveType: 'modal', modalTarget: 'album' as ModalTarget };
     scene.add(polaroidsMesh);
 
-    // Christmas Tree
-    const treeTex = drawChristmasTree2D(lampOnRef.current, maxAniso);
-    const treeMesh = makeSpritePlane(treeTex, 4.55, 5.42);
+    // Christmas Tree (uploaded hand-drawn watercolor illustration)
+    const treeMesh = makeSpritePlane(createEmptyTexture(), 4.75, 5.42);
     treeMesh.position.set(3.72, -0.52, 0.18);
     scene.add(treeMesh);
 
@@ -640,7 +645,7 @@ export const RoomDioramaCanvas: React.FC<RoomDioramaCanvasProps> = ({
       CustomRoomArtKey,
       { mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>; aspect: number }
     > = {
-      tree: { mesh: treeMesh, aspect: 4.55 / 5.42 },
+      tree: { mesh: treeMesh, aspect: 4.75 / 5.42 },
       bed: { mesh: bedMesh, aspect: 3.55 / 3.65 },
       rug: { mesh: rugMesh, aspect: 5.1 / 2.7 },
       star: { mesh: kawaiiStarMesh, aspect: 1 },
@@ -668,6 +673,7 @@ export const RoomDioramaCanvas: React.FC<RoomDioramaCanvasProps> = ({
 
     // Load default cutout illustrations for all uploaded watercolor assets
     const defaultAssetEntries: [CustomRoomArtKey, string][] = [
+      ['tree', SCENE1_ASSET_URLS.tree],
       ['garland', SCENE1_ASSET_URLS.garland],
       ['crystal', SCENE1_ASSET_URLS.crystal],
       ['guitar', SCENE1_ASSET_URLS.guitar],
@@ -702,12 +708,9 @@ export const RoomDioramaCanvas: React.FC<RoomDioramaCanvasProps> = ({
         });
       },
       updateLamp: (lit) => {
-        if (!customArtRef.current.tree) {
-          applyTextureToMesh(treeMesh, drawChristmasTree2D(lit, maxAniso));
-        }
         if (lit) {
           spawnBurst(new THREE.Vector3(-0.27, -0.08, 0.8), 12, 1.3);
-          spawnBurst(new THREE.Vector3(3.72, 1.67, 0.8), 18, 1.4);
+          spawnBurst(new THREE.Vector3(3.55, 1.72, 0.8), 18, 1.4);
         }
       },
       updateCrystal: (lit) => {
@@ -1141,17 +1144,26 @@ export const RoomDioramaCanvas: React.FC<RoomDioramaCanvasProps> = ({
         7,
         dt,
       );
-      const starTargetGlow = lampOnRef.current ? 0.96 + Math.sin(elapsed * 3.4) * 0.08 : 0;
+      const starTargetGlow = lampOnRef.current ? 1.0 + Math.sin(elapsed * 3.4) * 0.08 : 0;
       treeStarGlowMesh.material.opacity = THREE.MathUtils.damp(
         treeStarGlowMesh.material.opacity,
         starTargetGlow,
         7,
         dt,
       );
-      treeStarGlowMesh.scale.setScalar(1 + Math.sin(elapsed * 2.9) * 0.08);
+      treeStarGlowMesh.scale.setScalar(1 + Math.sin(elapsed * 2.9) * 0.09);
+      treeStarCoreMesh.material.opacity = THREE.MathUtils.damp(
+        treeStarCoreMesh.material.opacity,
+        lampOnRef.current ? 0.92 + Math.sin(elapsed * 4.1) * 0.08 : 0,
+        7,
+        dt,
+      );
+      treeStarCoreMesh.scale.setScalar(1 + Math.sin(elapsed * 3.5) * 0.12);
       const targetLampTint = lampOnRef.current ? 1.0 : 0.84;
       const curTint = THREE.MathUtils.damp(lampMesh.material.color.r, targetLampTint, 7, dt);
       lampMesh.material.color.setRGB(curTint, curTint * (lampOnRef.current ? 0.99 : 0.985), curTint * (lampOnRef.current ? 0.96 : 0.95));
+      const treeTint = THREE.MathUtils.damp(treeMesh.material.color.r, lampOnRef.current ? 1.0 : 0.91, 6, dt);
+      treeMesh.material.color.setRGB(treeTint, treeTint, treeTint * (lampOnRef.current ? 0.98 : 0.97));
 
       garlandGlowMesh.material.opacity = 0.24 + 0.14 * (0.5 + 0.5 * Math.sin(elapsed * 2.2));
 
@@ -1368,7 +1380,7 @@ export const RoomDioramaCanvas: React.FC<RoomDioramaCanvasProps> = ({
         warmGlowTex,
         kawaiiStarTex,
         polaroidTex,
-        treeTex,
+        treeMesh.material.map,
         starSpriteTex,
       ].forEach((t) => t?.dispose());
       renderer.dispose();

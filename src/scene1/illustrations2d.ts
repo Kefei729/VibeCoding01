@@ -1503,6 +1503,7 @@ export function drawCalendar2D(anisotropy = 4): THREE.CanvasTexture {
 const BASE_ASSETS = `${import.meta.env.BASE_URL}assets/aistudio`;
 
 export const SCENE1_ASSET_URLS = {
+  tree: `${BASE_ASSETS}/img_v3_0217s_9841cb0f-2ecc-4b9b-89a7-a822470ebf2g_f0c9ce13.png`,
   pinkStar: `${BASE_ASSETS}/image_025fbc2a.png`,
   redCreamBall: `${BASE_ASSETS}/image_c86ea912.png`,
   greenBotanicalBall: `${BASE_ASSETS}/image_f4e9c3b2.png`,
@@ -1738,7 +1739,7 @@ export function loadCutoutTextureFromUrl(
     const cropW = maxX - minX + 1;
     const cropH = maxY - minY + 1;
 
-    const outBase = 540;
+    const outBase = 768;
     const outW = targetAspect >= 1 ? outBase : Math.round(outBase * targetAspect);
     const outH = targetAspect >= 1 ? Math.round(outBase / targetAspect) : outBase;
 
