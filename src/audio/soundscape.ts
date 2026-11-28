@@ -5,8 +5,8 @@
  * whenever custom MP3 files have not been uploaded.
  */
 
-export const DEFAULT_AMBIENT_AUDIO_URL = '/assets/aistudio/____42effe7c.mp3';
-export const DEFAULT_CHRISTMAS_AUDIO_URL = '/assets/aistudio/Christmaslist_815cb96c.mp3';
+export const DEFAULT_AMBIENT_AUDIO_URL = `${import.meta.env.BASE_URL}assets/aistudio/____42effe7c.mp3`;
+export const DEFAULT_CHRISTMAS_AUDIO_URL = `${import.meta.env.BASE_URL}assets/aistudio/Christmaslist_815cb96c.mp3`;
 
 const AMBIENT_TARGET_VOL = 0.26;
 const CHRISTMAS_TARGET_VOL = 0.24;

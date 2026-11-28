@@ -53,22 +53,24 @@ export interface HintProjection {
 
 export const MAX_ALBUM_PHOTOS = 15;
 
+const PHOTO_BASE = `${import.meta.env.BASE_URL}assets/aistudio`;
+
 export const DEFAULT_ALBUM_PHOTOS: (string | null)[] = [
-  '/assets/aistudio/img_v3_0217s_4ab4b8d0-94a7-4c43-b1d1-f26f78a181dg_749aade0.jpg',
-  '/assets/aistudio/photo2_cropped.jpg',
-  '/assets/aistudio/img_v3_0217s_aaf382c9-445a-4b81-906d-c60c4c6b82cg_5484398e.jpg',
-  '/assets/aistudio/img_v3_0217s_bdb65e5d-8296-460e-8fd1-5ac8b66fa4fg_a289a544.jpg',
-  '/assets/aistudio/img_v3_0217s_9f5945ee-8d13-4cd6-80f0-9274bc9aff5g_abc4432c.jpg',
-  '/assets/aistudio/img_v3_0217s_09b51587-daaf-49f8-9fee-7d36897f298g_b31130ac.jpg',
-  '/assets/aistudio/img_v3_0217s_037ed7e7-9e39-4ee8-a4b8-5b01c77d8a1g_4a1466a5.jpg',
-  '/assets/aistudio/img_v3_0217s_aa121d62-c34c-432b-b59a-89d0bbf4275g_33e2ebc8.jpg',
-  '/assets/aistudio/img_v3_0217s_9886c0eb-bd5e-474a-99f3-036cfa3022eg_8ffd1306.jpg',
-  '/assets/aistudio/img_v3_0217s_c17fb33f-2777-4b6b-a516-35e42cbd582g_4c51640b.jpg',
-  '/assets/aistudio/img_v3_0217s_f1d396f8-35c3-4d6b-ab44-b4897c2d686g_a9ba85fb.jpg',
-  '/assets/aistudio/img_v3_0217s_add5a7da-6c8c-4dec-a598-d7a79d610b5g_efd3d5d9.jpg',
-  '/assets/aistudio/img_v3_0217s_9b771f82-1908-41d3-bcde-69dedaddaa9g_7081efb2.jpg',
-  '/assets/aistudio/img_v3_0217s_63e7b88d-8e1b-4a46-b59a-60bdd558e0dg_961797b7.jpg',
-  '/assets/aistudio/img_v3_0217s_8f7fe32b-3c35-4d1e-9584-d0ee85faaebg_b96965cb.jpg',
+  `${PHOTO_BASE}/img_v3_0217s_4ab4b8d0-94a7-4c43-b1d1-f26f78a181dg_749aade0.jpg`,
+  `${PHOTO_BASE}/photo2_cropped.jpg`,
+  `${PHOTO_BASE}/img_v3_0217s_aaf382c9-445a-4b81-906d-c60c4c6b82cg_5484398e.jpg`,
+  `${PHOTO_BASE}/img_v3_0217s_bdb65e5d-8296-460e-8fd1-5ac8b66fa4fg_a289a544.jpg`,
+  `${PHOTO_BASE}/img_v3_0217s_9f5945ee-8d13-4cd6-80f0-9274bc9aff5g_abc4432c.jpg`,
+  `${PHOTO_BASE}/img_v3_0217s_09b51587-daaf-49f8-9fee-7d36897f298g_b31130ac.jpg`,
+  `${PHOTO_BASE}/img_v3_0217s_037ed7e7-9e39-4ee8-a4b8-5b01c77d8a1g_4a1466a5.jpg`,
+  `${PHOTO_BASE}/img_v3_0217s_aa121d62-c34c-432b-b59a-89d0bbf4275g_33e2ebc8.jpg`,
+  `${PHOTO_BASE}/img_v3_0217s_9886c0eb-bd5e-474a-99f3-036cfa3022eg_8ffd1306.jpg`,
+  `${PHOTO_BASE}/img_v3_0217s_c17fb33f-2777-4b6b-a516-35e42cbd582g_4c51640b.jpg`,
+  `${PHOTO_BASE}/img_v3_0217s_f1d396f8-35c3-4d6b-ab44-b4897c2d686g_a9ba85fb.jpg`,
+  `${PHOTO_BASE}/img_v3_0217s_add5a7da-6c8c-4dec-a598-d7a79d610b5g_efd3d5d9.jpg`,
+  `${PHOTO_BASE}/img_v3_0217s_9b771f82-1908-41d3-bcde-69dedaddaa9g_7081efb2.jpg`,
+  `${PHOTO_BASE}/img_v3_0217s_63e7b88d-8e1b-4a46-b59a-60bdd558e0dg_961797b7.jpg`,
+  `${PHOTO_BASE}/img_v3_0217s_8f7fe32b-3c35-4d1e-9584-d0ee85faaebg_b96965cb.jpg`,
 ];
 
 export interface GiftCustomAssets {

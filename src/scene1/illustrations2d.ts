@@ -1500,18 +1500,20 @@ export function drawCalendar2D(anisotropy = 4): THREE.CanvasTexture {
   return toTexture(c, anisotropy);
 }
 
+const BASE_ASSETS = `${import.meta.env.BASE_URL}assets/aistudio`;
+
 export const SCENE1_ASSET_URLS = {
-  pinkStar: '/assets/aistudio/image_025fbc2a.png',
-  redCreamBall: '/assets/aistudio/image_c86ea912.png',
-  greenBotanicalBall: '/assets/aistudio/image_f4e9c3b2.png',
-  crystal: '/assets/aistudio/img_v3_0217s_33edb3f5-9082-4514-8560-95db804a584g_b3a6e08d.png',
-  pinkFloralBall: '/assets/aistudio/image_2c387359.png',
-  robinWreath: '/assets/aistudio/image_3fd612f0.png',
-  garland: '/assets/aistudio/img_v3_0217s_b1e5fb8a-a488-42b6-9fa2-2c7fc4b0e51g_6ae5af9f.png',
-  guitar: '/assets/aistudio/image_efc1c084.png',
-  bed: '/assets/aistudio/image_6bc64289.png',
-  bunny: '/assets/aistudio/img_v3_0217s_dddeac2a-e04a-4614-87f3-c423596fc75g_9f9fde4e.png',
-  lamp: '/assets/aistudio/img_v3_0217s_98a5430a-f342-450e-922a-cc7135e3e3cg_fd78f275.png',
+  pinkStar: `${BASE_ASSETS}/image_025fbc2a.png`,
+  redCreamBall: `${BASE_ASSETS}/image_c86ea912.png`,
+  greenBotanicalBall: `${BASE_ASSETS}/image_f4e9c3b2.png`,
+  crystal: `${BASE_ASSETS}/img_v3_0217s_33edb3f5-9082-4514-8560-95db804a584g_b3a6e08d.png`,
+  pinkFloralBall: `${BASE_ASSETS}/image_2c387359.png`,
+  robinWreath: `${BASE_ASSETS}/image_3fd612f0.png`,
+  garland: `${BASE_ASSETS}/img_v3_0217s_b1e5fb8a-a488-42b6-9fa2-2c7fc4b0e51g_6ae5af9f.png`,
+  guitar: `${BASE_ASSETS}/image_efc1c084.png`,
+  bed: `${BASE_ASSETS}/image_6bc64289.png`,
+  bunny: `${BASE_ASSETS}/img_v3_0217s_dddeac2a-e04a-4614-87f3-c423596fc75g_9f9fde4e.png`,
+  lamp: `${BASE_ASSETS}/img_v3_0217s_98a5430a-f342-450e-922a-cc7135e3e3cg_fd78f275.png`,
 } as const;
 
 /**
