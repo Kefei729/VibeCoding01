@@ -38,6 +38,25 @@ class GiftSoundscape {
   private christmasAudioEl: HTMLAudioElement | null = null;
   private ambientUrl: string | null = null;
   private christmasUrl: string | null = null;
+  private christmasElUnlocked = false;
+  private ambientElUnlocked = false;
+
+  private ambientRawBytes: ArrayBuffer | null = null;
+  private christmasRawBytes: ArrayBuffer | null = null;
+  private ambientBuffer: AudioBuffer | null = null;
+  private christmasBuffer: AudioBuffer | null = null;
+  private ambientBufferSeq = 0;
+  private christmasBufferSeq = 0;
+  private ambientDecoding = false;
+  private christmasDecoding = false;
+
+  private ambientSource: AudioBufferSourceNode | null = null;
+  private ambientGain: GainNode | null = null;
+  private ambientStopTimer: number | null = null;
+
+  private christmasSource: AudioBufferSourceNode | null = null;
+  private christmasGain: GainNode | null = null;
+
   private roomStopFadeRaf: number | null = null;
   private volumeMonitorTimer: number | null = null;
 
@@ -79,7 +98,192 @@ class GiftSoundscape {
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
+    this.decodePendingTrack('room');
+    this.decodePendingTrack('christmas');
     return this.ctx;
+  }
+
+  private async fetchTrackBytes(url: string, kind: 'room' | 'christmas', seq: number): Promise<void> {
+    if (typeof fetch === 'undefined') return;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return;
+      const bytes = await res.arrayBuffer();
+      if (kind === 'room') {
+        if (seq !== this.ambientBufferSeq) return;
+        this.ambientRawBytes = bytes;
+      } else {
+        if (seq !== this.christmasBufferSeq) return;
+        this.christmasRawBytes = bytes;
+      }
+      this.decodePendingTrack(kind);
+    } catch {
+      // Fall back to HTMLAudioElement cleanly if fetch fails
+    }
+  }
+
+  private decodePendingTrack(kind: 'room' | 'christmas'): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    if (kind === 'room') {
+      if (this.ambientBuffer || this.ambientDecoding || !this.ambientRawBytes) return;
+      this.ambientDecoding = true;
+      const seq = this.ambientBufferSeq;
+      const copy = this.ambientRawBytes.slice(0);
+      void ctx
+        .decodeAudioData(copy)
+        .then((decoded) => {
+          this.ambientDecoding = false;
+          if (seq !== this.ambientBufferSeq) return;
+          this.ambientBuffer = decoded;
+          this.ambientRawBytes = null;
+          if (
+            this.started &&
+            this.activeScene === 'room' &&
+            !this.ambientState.stopping &&
+            !this.ambientSource &&
+            (!this.ambientAudioEl || this.ambientAudioEl.paused)
+          ) {
+            this.playBufferTrack('room', 0.02, 1000);
+          }
+        })
+        .catch(() => {
+          this.ambientDecoding = false;
+        });
+    } else {
+      if (this.christmasBuffer || this.christmasDecoding || !this.christmasRawBytes) return;
+      this.christmasDecoding = true;
+      const seq = this.christmasBufferSeq;
+      const copy = this.christmasRawBytes.slice(0);
+      void ctx
+        .decodeAudioData(copy)
+        .then((decoded) => {
+          this.christmasDecoding = false;
+          if (seq !== this.christmasBufferSeq) return;
+          this.christmasBuffer = decoded;
+          this.christmasRawBytes = null;
+          if (
+            this.started &&
+            this.activeScene === 'christmas' &&
+            !this.christmasState.stopping &&
+            !this.christmasSource &&
+            (!this.christmasAudioEl || this.christmasAudioEl.paused)
+          ) {
+            this.playBufferTrack('christmas', 0.02, 3000);
+          }
+        })
+        .catch(() => {
+          this.christmasDecoding = false;
+        });
+    }
+  }
+
+  private stopBufferTrack(kind: 'room' | 'christmas'): void {
+    if (kind === 'room') {
+      if (this.ambientStopTimer !== null) {
+        clearTimeout(this.ambientStopTimer);
+        this.ambientStopTimer = null;
+      }
+      if (this.ambientSource) {
+        this.ambientSource.onended = null;
+        try {
+          this.ambientSource.stop();
+        } catch {
+          // ignore already stopped
+        }
+        this.ambientSource.disconnect();
+        this.ambientSource = null;
+      }
+      if (this.ambientGain) {
+        this.ambientGain.disconnect();
+        this.ambientGain = null;
+      }
+    } else {
+      if (this.christmasSource) {
+        this.christmasSource.onended = null;
+        try {
+          this.christmasSource.stop();
+        } catch {
+          // ignore already stopped
+        }
+        this.christmasSource.disconnect();
+        this.christmasSource = null;
+      }
+      if (this.christmasGain) {
+        this.christmasGain.disconnect();
+        this.christmasGain = null;
+      }
+    }
+  }
+
+  private playBufferTrack(kind: 'room' | 'christmas', fadeInFrom: number, fadeInMs: number): boolean {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    const buffer = kind === 'room' ? this.ambientBuffer : this.christmasBuffer;
+    const state = kind === 'room' ? this.ambientState : this.christmasState;
+    if (!ctx || !master || !buffer || this.activeScene !== kind || state.stopping) {
+      return false;
+    }
+
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+
+    this.stopBufferTrack(kind);
+
+    const el = kind === 'room' ? this.ambientAudioEl : this.christmasAudioEl;
+    if (el && !el.paused) {
+      el.pause();
+      el.currentTime = 0;
+    }
+
+    const gain = ctx.createGain();
+    gain.connect(master);
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = false;
+    src.connect(gain);
+
+    const now = ctx.currentTime;
+    const duration = Math.max(0.1, buffer.duration);
+    const targetVol = state.targetVol;
+    const fadeInSec = Math.min(fadeInMs / 1000, duration * 0.35);
+    const fadeOutSec = Math.min(PRE_END_FADE_SEC, duration * 0.25);
+
+    gain.gain.setValueAtTime(Math.max(0.0001, fadeInFrom), now);
+    gain.gain.linearRampToValueAtTime(targetVol, now + fadeInSec);
+    if (duration > fadeInSec + fadeOutSec + 0.1) {
+      gain.gain.setValueAtTime(targetVol, now + duration - fadeOutSec);
+      gain.gain.linearRampToValueAtTime(0.0001, now + duration);
+    }
+
+    if (kind === 'room') {
+      this.ambientSource = src;
+      this.ambientGain = gain;
+    } else {
+      this.christmasSource = src;
+      this.christmasGain = gain;
+    }
+
+    src.onended = () => {
+      const currentSrc = kind === 'room' ? this.ambientSource : this.christmasSource;
+      if (currentSrc !== src) return;
+      if (kind === 'room') {
+        this.ambientSource = null;
+        this.ambientGain = null;
+      } else {
+        this.christmasSource = null;
+        this.christmasGain = null;
+      }
+      if (this.activeScene === kind && !state.stopping) {
+        this.playBufferTrack(kind, 0.0001, REPLAY_FADE_IN_MS);
+      }
+    };
+
+    src.start(now);
+    return true;
   }
 
   private ensureVolumeMonitor(): void {
@@ -105,9 +309,16 @@ class GiftSoundscape {
   }
 
   private restartTrackSmoothly(kind: 'room' | 'christmas'): void {
-    const el = kind === 'room' ? this.ambientAudioEl : this.christmasAudioEl;
     const state = kind === 'room' ? this.ambientState : this.christmasState;
-    if (!el || this.activeScene !== kind || state.stopping) return;
+    if (this.activeScene !== kind || state.stopping) return;
+
+    const buffer = kind === 'room' ? this.ambientBuffer : this.christmasBuffer;
+    if (buffer && this.playBufferTrack(kind, 0.0001, REPLAY_FADE_IN_MS)) {
+      return;
+    }
+
+    const el = kind === 'room' ? this.ambientAudioEl : this.christmasAudioEl;
+    if (!el) return;
 
     el.currentTime = 0;
     el.volume = 0;
@@ -170,16 +381,60 @@ class GiftSoundscape {
     return el;
   }
 
+  private unlockAudioElementOnGesture(el: HTMLAudioElement | null, kind: 'room' | 'christmas'): void {
+    if (!el) return;
+    if (kind === 'room' && this.ambientElUnlocked) return;
+    if (kind === 'christmas' && this.christmasElUnlocked) return;
+
+    if (kind === 'room') this.ambientElUnlocked = true;
+    else this.christmasElUnlocked = true;
+
+    const prevMuted = el.muted;
+    el.muted = true;
+    void el
+      .play()
+      .then(() => {
+        if (this.activeScene !== kind || (kind === 'room' ? this.ambientSource : this.christmasSource)) {
+          el.pause();
+          el.currentTime = 0;
+        }
+        el.muted = this.muted ?? prevMuted;
+      })
+      .catch(() => {
+        el.muted = this.muted ?? prevMuted;
+        if (kind === 'room') this.ambientElUnlocked = false;
+        else this.christmasElUnlocked = false;
+      });
+  }
+
   public unlockAndStartRoom(): void {
     this.ensureContext();
+    if (this.activeScene !== 'christmas') {
+      this.unlockAudioElementOnGesture(this.christmasAudioEl, 'christmas');
+    }
+
     if (!this.started) {
       this.started = true;
       this.playRoomAmbient();
     } else if (this.activeScene === 'room') {
-      if (this.ambientUrl && this.ambientAudioEl && this.ambientAudioEl.paused && !this.muted) {
-        this.ambientState.stopping = false;
-        this.ensureVolumeMonitor();
-        void this.ambientAudioEl.play().catch(() => {});
+      if (!this.ambientSource) {
+        if (this.ambientBuffer && !this.ambientState.stopping) {
+          this.playBufferTrack('room', 0.02, 800);
+        } else if (this.ambientUrl && this.ambientAudioEl && this.ambientAudioEl.paused && !this.muted) {
+          this.ambientState.stopping = false;
+          this.ensureVolumeMonitor();
+          void this.ambientAudioEl.play().catch(() => {});
+        }
+      }
+    } else if (this.activeScene === 'christmas') {
+      if (!this.christmasSource) {
+        if (this.christmasBuffer && !this.christmasState.stopping) {
+          this.playBufferTrack('christmas', 0.02, 2000);
+        } else if (this.christmasUrl && this.christmasAudioEl && this.christmasAudioEl.paused && !this.muted) {
+          this.christmasState.stopping = false;
+          this.ensureVolumeMonitor();
+          void this.christmasAudioEl.play().catch(() => {});
+        }
       }
     }
   }
@@ -192,18 +447,22 @@ class GiftSoundscape {
     }
     if (this.ambientAudioEl) {
       this.ambientAudioEl.muted = mute;
-      if (!mute && this.started && this.activeScene === 'room' && this.ambientAudioEl.paused) {
-        this.ambientState.stopping = false;
-        this.ensureVolumeMonitor();
-        void this.ambientAudioEl.play().catch(() => {});
+      if (!mute && this.started && this.activeScene === 'room' && !this.ambientSource && this.ambientAudioEl.paused) {
+        if (!this.playBufferTrack('room', 0.02, 800)) {
+          this.ambientState.stopping = false;
+          this.ensureVolumeMonitor();
+          void this.ambientAudioEl.play().catch(() => {});
+        }
       }
     }
     if (this.christmasAudioEl) {
       this.christmasAudioEl.muted = mute;
-      if (!mute && this.started && this.activeScene === 'christmas' && this.christmasAudioEl.paused) {
-        this.christmasState.stopping = false;
-        this.ensureVolumeMonitor();
-        void this.christmasAudioEl.play().catch(() => {});
+      if (!mute && this.started && this.activeScene === 'christmas' && !this.christmasSource && this.christmasAudioEl.paused) {
+        if (!this.playBufferTrack('christmas', 0.02, 2000)) {
+          this.christmasState.stopping = false;
+          this.ensureVolumeMonitor();
+          void this.christmasAudioEl.play().catch(() => {});
+        }
       }
     }
   }
@@ -213,17 +472,24 @@ class GiftSoundscape {
   }
 
   public setCustomAmbientUrl(url: string | null): void {
+    this.stopBufferTrack('room');
     if (this.ambientAudioEl) {
       this.ambientAudioEl.pause();
       this.ambientAudioEl = null;
     }
     this.ambientUrl = url;
+    this.ambientElUnlocked = false;
+    this.ambientBuffer = null;
+    this.ambientRawBytes = null;
+    this.ambientDecoding = false;
+    const seq = ++this.ambientBufferSeq;
     this.ambientState.stopping = false;
     this.ambientState.fadeInActive = false;
 
     if (url) {
       const el = this.configureAudioElement(url, 'room', AMBIENT_TARGET_VOL);
       this.ambientAudioEl = el;
+      void this.fetchTrackBytes(url, 'room', seq);
       if (this.started && this.activeScene === 'room') {
         this.stopProceduralAmbient();
         this.ensureVolumeMonitor();
@@ -235,17 +501,24 @@ class GiftSoundscape {
   }
 
   public setCustomChristmasUrl(url: string | null): void {
+    this.stopBufferTrack('christmas');
     if (this.christmasAudioEl) {
       this.christmasAudioEl.pause();
       this.christmasAudioEl = null;
     }
     this.christmasUrl = url;
+    this.christmasElUnlocked = false;
+    this.christmasBuffer = null;
+    this.christmasRawBytes = null;
+    this.christmasDecoding = false;
+    const seq = ++this.christmasBufferSeq;
     this.christmasState.stopping = false;
     this.christmasState.fadeInActive = false;
 
     if (url) {
       const el = this.configureAudioElement(url, 'christmas', 0.02);
       this.christmasAudioEl = el;
+      void this.fetchTrackBytes(url, 'christmas', seq);
       if (this.activeScene === 'christmas') {
         this.stopProceduralChristmas();
         this.beginFadeIn(this.christmasState, 0.02, 3000);
@@ -269,13 +542,18 @@ class GiftSoundscape {
     }
     this.ambientState.stopping = false;
 
-    if (this.ambientAudioEl) {
+    if (this.ambientUrl) {
       this.stopProceduralAmbient();
-      this.ambientAudioEl.volume = 0.02;
-      this.ambientAudioEl.muted = this.muted;
-      this.beginFadeIn(this.ambientState, 0.02, 1000);
-      this.ensureVolumeMonitor();
-      void this.ambientAudioEl.play().catch(() => {});
+      if (this.playBufferTrack('room', 0.02, 1000)) {
+        return;
+      }
+      if (this.ambientAudioEl) {
+        this.ambientAudioEl.volume = 0.02;
+        this.ambientAudioEl.muted = this.muted;
+        this.beginFadeIn(this.ambientState, 0.02, 1000);
+        this.ensureVolumeMonitor();
+        void this.ambientAudioEl.play().catch(() => {});
+      }
     } else {
       this.startProceduralAmbient();
     }
@@ -287,10 +565,29 @@ class GiftSoundscape {
       cancelAnimationFrame(this.roomStopFadeRaf);
       this.roomStopFadeRaf = null;
     }
+    this.ambientState.stopping = true;
+    this.ambientState.fadeInActive = false;
+
+    if (this.ambientSource && this.ambientGain && this.ctx) {
+      const now = this.ctx.currentTime;
+      const g = this.ambientGain.gain;
+      g.cancelScheduledValues(now);
+      g.setValueAtTime(Math.max(0.0001, g.value), now);
+      g.linearRampToValueAtTime(0.0001, now + 0.9);
+      this.ambientStopTimer = window.setTimeout(() => {
+        this.stopBufferTrack('room');
+        this.ambientState.stopping = false;
+      }, 920);
+    }
+
     if (this.ambientAudioEl) {
       const el = this.ambientAudioEl;
-      this.ambientState.stopping = true;
-      this.ambientState.fadeInActive = false;
+      if (el.paused) {
+        if (!this.ambientSource) {
+          this.ambientState.stopping = false;
+        }
+        return;
+      }
       const startVol = el.volume;
       const startTime = performance.now();
       const step = () => {
@@ -316,14 +613,19 @@ class GiftSoundscape {
     this.started = true;
     this.christmasState.stopping = false;
 
-    if (this.christmasAudioEl) {
+    if (this.christmasUrl) {
       this.stopProceduralChristmas();
-      this.christmasAudioEl.currentTime = 0;
-      this.christmasAudioEl.volume = 0.02;
-      this.christmasAudioEl.muted = this.muted;
-      this.beginFadeIn(this.christmasState, 0.02, 3000);
-      this.ensureVolumeMonitor();
-      void this.christmasAudioEl.play().catch(() => {});
+      if (this.playBufferTrack('christmas', 0.02, 3000)) {
+        return;
+      }
+      if (this.christmasAudioEl) {
+        this.christmasAudioEl.currentTime = 0;
+        this.christmasAudioEl.volume = 0.02;
+        this.christmasAudioEl.muted = this.muted;
+        this.beginFadeIn(this.christmasState, 0.02, 3000);
+        this.ensureVolumeMonitor();
+        void this.christmasAudioEl.play().catch(() => {});
+      }
     } else {
       this.startProceduralChristmas();
     }
@@ -333,6 +635,7 @@ class GiftSoundscape {
     this.stopProceduralChristmas();
     this.christmasState.stopping = true;
     this.christmasState.fadeInActive = false;
+    this.stopBufferTrack('christmas');
     if (this.christmasAudioEl) {
       this.christmasAudioEl.pause();
       this.christmasAudioEl.currentTime = 0;
@@ -554,6 +857,7 @@ class GiftSoundscape {
       this.roomStopFadeRaf = null;
     }
     this.stopProceduralAmbient();
+    this.stopBufferTrack('room');
     this.stopChristmasTrack();
     if (this.ambientAudioEl) {
       this.ambientAudioEl.pause();

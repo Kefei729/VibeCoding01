@@ -113,11 +113,14 @@ export default function App() {
   useEffect(() => {
     const onFirstGesture = () => {
       giftSoundscape.unlockAndStartRoom();
-      window.removeEventListener('pointerdown', onFirstGesture);
     };
     window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+    window.addEventListener('touchstart', onFirstGesture, { passive: true });
+    window.addEventListener('click', onFirstGesture, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('touchstart', onFirstGesture);
+      window.removeEventListener('click', onFirstGesture);
       if (birthdayNoteTimerRef.current !== null) {
         clearTimeout(birthdayNoteTimerRef.current);
       }
