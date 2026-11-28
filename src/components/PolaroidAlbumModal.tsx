@@ -62,7 +62,10 @@ const PolaroidPageCard: React.FC<PolaroidPageCardProps> = ({
               src={url}
               alt={`Memory ${photoIndex + 1}`}
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover object-[50%_26%]"
+              className="w-full h-full object-cover"
+                style={{ 
+    objectPosition: PHOTO_OBJECT_POSITIONS[photoIndex] || '50% 50%' 
+  }}
             />
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-3 text-center bg-gradient-to-br from-[#314435] via-[#26362a] to-[#1b271e] text-[#f5e6c8]">
