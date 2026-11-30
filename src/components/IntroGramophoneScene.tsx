@@ -508,7 +508,7 @@ export const IntroGramophoneScene: React.FC<IntroGramophoneSceneProps> = ({
               Welcome Home
             </h2>
             <p className="font-typewriter text-[14px] leading-relaxed text-[#4f3e30] mt-2 pb-4 border-b border-[#8c7355]/20">
-              录音听完啦，点击 Open 推门看看吧 ~
+              录音听完啦，正式开始 ~
             </p>
 
             <div className="mt-5 flex flex-col items-center gap-3">
