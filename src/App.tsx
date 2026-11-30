@@ -9,6 +9,7 @@ import { BunnyBirthdayNote } from './components/BunnyBirthdayNote';
 import { GestureCameraOverlay } from './components/GestureCameraOverlay';
 import { GiftDock } from './components/GiftDock';
 import { HeartBubbleItem, HeartBubblesOverlay } from './components/HeartBubblesOverlay';
+import { IntroGramophoneScene } from './components/IntroGramophoneScene';
 import { PolaroidAlbumModal } from './components/PolaroidAlbumModal';
 import { RoomDioramaCanvas, RoomGestureBridge } from './components/RoomDioramaCanvas';
 import { StickyNoteModal } from './components/StickyNoteModal';
@@ -76,7 +77,7 @@ function loadInitialCustomArt(): Partial<Record<CustomRoomArtKey, string>> {
 }
 
 export default function App() {
-  const [scenePhase, setScenePhase] = useState<ScenePhase>('room');
+  const [scenePhase, setScenePhase] = useState<ScenePhase>('intro');
   const [activeModal, setActiveModal] = useState<ModalTarget>(null);
   const [lampOn, setLampOn] = useState(false);
   const [crystalOn, setCrystalOn] = useState(false);
@@ -93,6 +94,9 @@ export default function App() {
   const gestureBridgeRef = useRef<RoomGestureBridge | null>(null);
   const bubbleIdRef = useRef(1);
   const birthdayNoteTimerRef = useRef<number | null>(null);
+  const scenePhaseRef = useRef<ScenePhase>('intro');
+  const introVoiceEndedRef = useRef(false);
+  scenePhaseRef.current = scenePhase;
 
   const [assets, setAssets] = useState<GiftCustomAssets>(() => ({
     ambientAudioUrl: DEFAULT_AMBIENT_AUDIO_URL,
@@ -112,7 +116,11 @@ export default function App() {
 
   useEffect(() => {
     const onFirstGesture = () => {
-      giftSoundscape.unlockAndStartRoom();
+      if (scenePhaseRef.current === 'intro' && !introVoiceEndedRef.current) {
+        giftSoundscape.unlockAudioContextOnly();
+      } else {
+        giftSoundscape.unlockAndStartRoom();
+      }
     };
     window.addEventListener('pointerdown', onFirstGesture, { passive: true });
     window.addEventListener('touchstart', onFirstGesture, { passive: true });
@@ -127,6 +135,37 @@ export default function App() {
       clearTransitionTimers();
       giftSoundscape.dispose();
     };
+  }, [clearTransitionTimers]);
+
+  const handleIntroAudioGesture = useCallback(() => {
+    giftSoundscape.unlockAudioContextOnly();
+  }, []);
+
+  const handleIntroVoiceEnded = useCallback(() => {
+    introVoiceEndedRef.current = true;
+    giftSoundscape.playRoomAmbient(2600);
+  }, []);
+
+  const handleIntroVoiceReplay = useCallback(() => {
+    introVoiceEndedRef.current = false;
+    giftSoundscape.fadeOutRoomAmbient();
+  }, []);
+
+  const handleEnterRoomFromIntro = useCallback(() => {
+    clearTransitionTimers();
+    introVoiceEndedRef.current = true;
+    giftSoundscape.unlockAndStartRoom();
+    setWhiteVeilOpacity(1);
+
+    const t1 = window.setTimeout(() => {
+      setScenePhase('room');
+    }, 480);
+
+    const t2 = window.setTimeout(() => {
+      setWhiteVeilOpacity(0);
+    }, 620);
+
+    transitionTimersRef.current.push(t1, t2);
   }, [clearTransitionTimers]);
 
   const enterAsciiScene = useCallback(() => {
@@ -284,13 +323,23 @@ export default function App() {
     });
   }, []);
 
-  const showRoom = scenePhase !== 'ascii';
+  const showIntro = scenePhase === 'intro';
+  const showRoom = scenePhase !== 'ascii' && scenePhase !== 'intro';
   const showAscii = scenePhase === 'ascii' || scenePhase === 'transitionToRoom';
   const activeNoteKey: NoteKey | null =
     activeModal === 'bed' || activeModal === 'star' || activeModal === 'calendar' ? activeModal : null;
 
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#314334]">
+      {showIntro && (
+        <IntroGramophoneScene
+          onFirstAudioGesture={handleIntroAudioGesture}
+          onVoiceEnded={handleIntroVoiceEnded}
+          onReplayVoice={handleIntroVoiceReplay}
+          onEnterRoom={handleEnterRoomFromIntro}
+        />
+      )}
+
       {showRoom && (
         <>
           <RoomDioramaCanvas

@@ -139,11 +139,98 @@
   animation: birthday-note-toast 3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+@keyframes mist-orb-drift-a {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+    opacity: 0.78;
+  }
+  50% {
+    transform: translate3d(34px, -24px, 0) scale(1.1);
+    opacity: 0.96;
+  }
+}
+
+@keyframes mist-orb-drift-b {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+    opacity: 0.65;
+  }
+  50% {
+    transform: translate3d(-32px, 26px, 0) scale(1.08);
+    opacity: 0.88;
+  }
+}
+
+@keyframes mist-veil-drift {
+  0%, 100% {
+    transform: translate3d(-2%, 0%, 0) scale(1.04);
+  }
+  50% {
+    transform: translate3d(2%, -1.5%, 0) scale(1.08);
+  }
+}
+
+@keyframes horn-flower-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(0px, 0px, 0) rotate(0deg) scale(0.28);
+  }
+  16% {
+    opacity: 0.95;
+    transform: translate3d(calc(var(--fx, -90px) * 0.24), calc(var(--fy, -100px) * 0.26), 0)
+      rotate(calc(var(--frot, 36deg) * 0.25)) scale(1.02);
+  }
+  72% {
+    opacity: 0.88;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--fx, -120px), var(--fy, -150px), 0) rotate(var(--frot, 65deg))
+      scale(0.86);
+  }
+}
+
+@keyframes open-note-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) rotate(-1.6deg) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px) rotate(-1deg) scale(1);
+  }
+}
+
+.mist-orb-a {
+  animation: mist-orb-drift-a 11s ease-in-out infinite;
+}
+
+.mist-orb-b {
+  animation: mist-orb-drift-b 14s ease-in-out infinite;
+}
+
+.mist-veil {
+  animation: mist-veil-drift 18s ease-in-out infinite;
+}
+
+.horn-flower-particle {
+  animation: horn-flower-float var(--fdur, 3.2s) cubic-bezier(0.22, 0.72, 0.28, 1) forwards;
+}
+
+.open-note-enter {
+  animation: open-note-enter 0.65s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hint-float,
   .book-flipping-leaf,
   .heart-bubble-animate,
-  .birthday-note-toast {
+  .birthday-note-toast,
+  .mist-orb-a,
+  .mist-orb-b,
+  .mist-veil,
+  .horn-flower-particle,
+  .open-note-enter {
     animation: none;
   }
 }

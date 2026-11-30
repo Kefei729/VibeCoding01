@@ -338,6 +338,91 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
     burstSparks: [],
   });
 
+  const recordCirclePoint = (px: number, py: number, now: number, w: number, h: number): boolean => {
+    const trail = circleTrailRef.current;
+    const lastPt = trail[trail.length - 1];
+    if (!lastPt || Math.hypot(px - lastPt.x, py - lastPt.y) >= 4) {
+      trail.push({ x: px, y: py, t: now });
+    }
+    while (trail.length > 0 && now - trail[0].t > 1900) {
+      trail.shift();
+    }
+
+    if (trail.length >= 10 && frostSnowmanRef.current.phase === 'idle') {
+      let cx = 0;
+      let cy = 0;
+      for (const pt of trail) {
+        cx += pt.x;
+        cy += pt.y;
+      }
+      cx /= trail.length;
+      cy /= trail.length;
+
+      let avgR = 0;
+      for (const pt of trail) {
+        avgR += Math.hypot(pt.x - cx, pt.y - cy);
+      }
+      avgR /= trail.length;
+
+      if (avgR >= 18 && avgR <= 340) {
+        let totalAngle = 0;
+        for (let k = 1; k < trail.length; k++) {
+          const a1 = Math.atan2(trail[k - 1].y - cy, trail[k - 1].x - cx);
+          const a2 = Math.atan2(trail[k].y - cy, trail[k].x - cx);
+          let dA = a2 - a1;
+          if (dA > Math.PI) dA -= Math.PI * 2;
+          if (dA < -Math.PI) dA += Math.PI * 2;
+          totalAngle += dA;
+        }
+
+        if (Math.abs(totalAngle) >= Math.PI * 1.25) {
+          const originX = Math.max(70, Math.min(w - 70, cx));
+          const originY = Math.max(85, Math.min(h * 0.68, cy));
+
+          const tHeight = Math.min(h * 0.48, 415);
+          const fCenterY = h * 0.62 + tHeight * 0.2 + 10;
+          const groundY = Math.min(h - 48, fCenterY + 34);
+
+          let targetX = Math.max(88, Math.min(w - 88, originX));
+          const trunkCenter = w * 0.5;
+          if (Math.abs(targetX - trunkCenter) < 68) {
+            targetX = originX >= trunkCenter ? trunkCenter + 96 : trunkCenter - 96;
+          }
+
+          const frostChars = ['❄', '*', '✦', '·', '~', '°'];
+          frostSnowmanRef.current = {
+            phase: 'casting',
+            originX,
+            originY,
+            x: targetX,
+            y: groundY,
+            age: 0,
+            streamMotes: Array.from({ length: 56 }, (_, idx) => ({
+              tOffset: (idx / 56) * 0.85,
+              spread: (Math.random() - 0.5) * 26,
+              phase: Math.random() * Math.PI * 2,
+              speed: 4.5 + Math.random() * 4.5,
+              char: frostChars[idx % frostChars.length],
+              size: 6.5 + (idx % 3) * 1.5,
+            })),
+            whirlMotes: Array.from({ length: 68 }, (_, idx) => ({
+              heightNorm: idx / 68,
+              angle: (idx / 68) * Math.PI * 8 + Math.random() * 0.4,
+              angularSpeed: (totalAngle >= 0 ? 1 : -1) * (6.2 + Math.random() * 3.5),
+              radialJitter: 0.75 + Math.random() * 0.55,
+              char: frostChars[idx % frostChars.length],
+              size: 6.5 + (idx % 3) * 1.6,
+            })),
+            burstSparks: [],
+          };
+          circleTrailRef.current = [];
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+
   // Auto-enable 2-hand MediaPipe gesture detection upon entering Scene 2 (zero Chinese text)
   useEffect(() => {
     if (!isGestureEnabled) {
@@ -375,15 +460,22 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
         );
         if (cancelled) return;
 
-        handLandmarker = await HandLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath:
-              'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
-            delegate: 'GPU',
-          },
-          runningMode: 'VIDEO',
-          numHands: 2,
-        });
+        const createLandmarker = async (delegate: 'GPU' | 'CPU') =>
+          HandLandmarker.createFromOptions(vision, {
+            baseOptions: {
+              modelAssetPath:
+                'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+              delegate,
+            },
+            runningMode: 'VIDEO',
+            numHands: 2,
+          });
+
+        try {
+          handLandmarker = await createLandmarker('GPU');
+        } catch {
+          handLandmarker = await createLandmarker('CPU');
+        }
         if (cancelled) {
           handLandmarker.close();
           return;
@@ -510,89 +602,8 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
                 const h = window.innerHeight;
                 const ix = (1 - hands[0][8].x) * w;
                 const iy = hands[0][8].y * h;
-
-                const trail = circleTrailRef.current;
-                const lastPt = trail[trail.length - 1];
-                if (!lastPt || Math.hypot(ix - lastPt.x, iy - lastPt.y) >= 4) {
-                  trail.push({ x: ix, y: iy, t: now });
-                }
-                while (trail.length > 0 && now - trail[0].t > 1450) {
-                  trail.shift();
-                }
-
-                if (trail.length >= 12 && frostSnowmanRef.current.phase === 'idle') {
-                  let cx = 0;
-                  let cy = 0;
-                  for (const pt of trail) {
-                    cx += pt.x;
-                    cy += pt.y;
-                  }
-                  cx /= trail.length;
-                  cy /= trail.length;
-
-                  let avgR = 0;
-                  for (const pt of trail) {
-                    avgR += Math.hypot(pt.x - cx, pt.y - cy);
-                  }
-                  avgR /= trail.length;
-
-                  if (avgR >= 22 && avgR <= 280) {
-                    let totalAngle = 0;
-                    for (let k = 1; k < trail.length; k++) {
-                      const a1 = Math.atan2(trail[k - 1].y - cy, trail[k - 1].x - cx);
-                      const a2 = Math.atan2(trail[k].y - cy, trail[k].x - cx);
-                      let dA = a2 - a1;
-                      if (dA > Math.PI) dA -= Math.PI * 2;
-                      if (dA < -Math.PI) dA += Math.PI * 2;
-                      totalAngle += dA;
-                    }
-
-                    if (Math.abs(totalAngle) >= Math.PI * 1.35) {
-                      const originX = Math.max(70, Math.min(w - 70, cx));
-                      const originY = Math.max(85, Math.min(h * 0.68, cy));
-
-                      // Place the snowman firmly on the snowy ground beside/near the cast X (avoiding the tree trunk center)
-                      const tHeight = Math.min(h * 0.48, 415);
-                      const fCenterY = h * 0.62 + tHeight * 0.2 + 10;
-                      const groundY = Math.min(h - 48, fCenterY + 34);
-
-                      let targetX = Math.max(88, Math.min(w - 88, originX));
-                      const trunkCenter = w * 0.5;
-                      if (Math.abs(targetX - trunkCenter) < 68) {
-                        targetX = originX >= trunkCenter ? trunkCenter + 96 : trunkCenter - 96;
-                      }
-
-                      const frostChars = ['❄', '*', '✦', '·', '~', '°'];
-                      frostSnowmanRef.current = {
-                        phase: 'casting',
-                        originX,
-                        originY,
-                        x: targetX,
-                        y: groundY,
-                        age: 0,
-                        streamMotes: Array.from({ length: 56 }, (_, idx) => ({
-                          tOffset: (idx / 56) * 0.85,
-                          spread: (Math.random() - 0.5) * 26,
-                          phase: Math.random() * Math.PI * 2,
-                          speed: 4.5 + Math.random() * 4.5,
-                          char: frostChars[idx % frostChars.length],
-                          size: 6.5 + (idx % 3) * 1.5,
-                        })),
-                        whirlMotes: Array.from({ length: 68 }, (_, idx) => ({
-                          heightNorm: idx / 68,
-                          angle: (idx / 68) * Math.PI * 8 + Math.random() * 0.4,
-                          angularSpeed: (totalAngle >= 0 ? 1 : -1) * (6.2 + Math.random() * 3.5),
-                          radialJitter: 0.75 + Math.random() * 0.55,
-                          char: frostChars[idx % frostChars.length],
-                          size: 6.5 + (idx % 3) * 1.6,
-                        })),
-                        burstSparks: [],
-                      };
-                      circleTrailRef.current = [];
-                    }
-                  }
-                }
-              } else {
+                recordCirclePoint(ix, iy, now, w, h);
+              } else if (!pointerPathRef.current.dragging) {
                 const trail = circleTrailRef.current;
                 while (trail.length > 0 && now - trail[0].t > 650) {
                   trail.shift();
@@ -644,8 +655,10 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
     resize();
     window.addEventListener('resize', resize);
 
-    // Pointer-drag 2-point sky path fallback
+    // Pointer/Touch drag: straight drag draws sky sleigh path, circular drag casts Frost Snowman
     const onPointerDown = (e: PointerEvent) => {
+      const now = performance.now();
+      circleTrailRef.current = [{ x: e.clientX, y: e.clientY, t: now }];
       pointerPathRef.current = {
         dragging: true,
         start: { x: e.clientX, y: e.clientY },
@@ -655,6 +668,9 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
     const onPointerMove = (e: PointerEvent) => {
       if (!pointerPathRef.current.dragging) return;
       pointerPathRef.current.end = { x: e.clientX, y: e.clientY };
+      if (recordCirclePoint(e.clientX, e.clientY, performance.now(), width, height)) {
+        pointerPathRef.current.dragging = false;
+      }
     };
     const onPointerUp = () => {
       pointerPathRef.current.dragging = false;
@@ -662,6 +678,7 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
     canvas.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
 
     // Small crisp background-only falling ASCII snowflakes (no blur/glow)
     const flakeCount = 135;
@@ -1416,10 +1433,15 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
 
       // 3. Single-hand index-finger twirl -> Frozen magic ribbon descending to the ground -> frost whirlwind -> grounded snowman
       const trail = circleTrailRef.current;
+      if (!pointerPathRef.current.dragging && trail.length > 0) {
+        while (trail.length > 0 && now - trail[0].t > 1900) {
+          trail.shift();
+        }
+      }
       if (trail.length > 1 && frostSnowmanRef.current.phase === 'idle') {
         for (let i = 0; i < trail.length; i++) {
           const pt = trail[i];
-          const ageAlpha = Math.max(0, 1 - (now - pt.t) / 1450);
+          const ageAlpha = Math.max(0, 1 - (now - pt.t) / 1900);
           ctx.save();
           ctx.globalAlpha = ageAlpha * 0.78;
           ctx.fillStyle = i % 2 === 0 ? '#bae6fd' : '#e0f2fe';
@@ -1646,6 +1668,7 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
       canvas.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
     };
   }, [active]);
 
@@ -1653,7 +1676,7 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
 
   return (
     <div className="fixed inset-0 z-20 bg-[#06070a]">
-      <canvas ref={canvasRef} className="block w-full h-full" />
+      <canvas ref={canvasRef} className="block w-full h-full touch-none" />
 
       {/* Top-left mirrored webcam PiP window with live hand capture points & connecting line */}
       <div className="fixed top-6 left-6 z-30 w-44 rounded-xl overflow-hidden border border-[#e2e8f0]/20 bg-[#0b0e14]/85 shadow-xl">

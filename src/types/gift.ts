@@ -10,6 +10,7 @@ export type OrnamentId =
   | 'robinWreath';
 
 export type ScenePhase =
+  | 'intro'
   | 'room'
   | 'celebrating'
   | 'transitionToAscii'

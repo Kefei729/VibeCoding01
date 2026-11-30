@@ -5,6 +5,7 @@
  * whenever custom MP3 files have not been uploaded.
  */
 
+export const DEFAULT_INTRO_VOICE_URL = `${import.meta.env.BASE_URL}assets/aistudio/00_29c4ea98.mp3`;
 export const DEFAULT_AMBIENT_AUDIO_URL = `${import.meta.env.BASE_URL}assets/aistudio/____42effe7c.mp3`;
 export const DEFAULT_CHRISTMAS_AUDIO_URL = `${import.meta.env.BASE_URL}assets/aistudio/Christmaslist_815cb96c.mp3`;
 
@@ -394,7 +395,11 @@ class GiftSoundscape {
     void el
       .play()
       .then(() => {
-        if (this.activeScene !== kind || (kind === 'room' ? this.ambientSource : this.christmasSource)) {
+        if (
+          !this.started ||
+          this.activeScene !== kind ||
+          (kind === 'room' ? this.ambientSource : this.christmasSource)
+        ) {
           el.pause();
           el.currentTime = 0;
         }
@@ -405,6 +410,12 @@ class GiftSoundscape {
         if (kind === 'room') this.ambientElUnlocked = false;
         else this.christmasElUnlocked = false;
       });
+  }
+
+  public unlockAudioContextOnly(): void {
+    this.ensureContext();
+    this.unlockAudioElementOnGesture(this.ambientAudioEl, 'room');
+    this.unlockAudioElementOnGesture(this.christmasAudioEl, 'christmas');
   }
 
   public unlockAndStartRoom(): void {
@@ -530,7 +541,7 @@ class GiftSoundscape {
     }
   }
 
-  public playRoomAmbient(): void {
+  public playRoomAmbient(fadeInMs = 1000): void {
     this.activeScene = 'room';
     this.stopChristmasTrack();
     this.ensureContext();
@@ -544,13 +555,13 @@ class GiftSoundscape {
 
     if (this.ambientUrl) {
       this.stopProceduralAmbient();
-      if (this.playBufferTrack('room', 0.02, 1000)) {
+      if (this.playBufferTrack('room', 0.005, fadeInMs)) {
         return;
       }
       if (this.ambientAudioEl) {
-        this.ambientAudioEl.volume = 0.02;
+        this.ambientAudioEl.volume = 0.005;
         this.ambientAudioEl.muted = this.muted;
-        this.beginFadeIn(this.ambientState, 0.02, 1000);
+        this.beginFadeIn(this.ambientState, 0.005, fadeInMs);
         this.ensureVolumeMonitor();
         void this.ambientAudioEl.play().catch(() => {});
       }
