@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ImagePlus, Pause, Play } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ImagePlus, Pause, Play, X } from 'lucide-react';
 import { MAX_ALBUM_PHOTOS } from '../types/gift';
 
 interface PolaroidAlbumModalProps {
   open: boolean;
   photoUrls: (string | null)[];
   onUploadPhoto: (index: number, file: File | null) => void;
+  onDeletePhoto: (index: number) => void;
   onClose: () => void;
 }
 
@@ -37,6 +38,7 @@ interface PolaroidPageCardProps {
   url: string | null;
   side: 'left' | 'right';
   onUploadPhoto: (index: number, file: File | null) => void;
+  onDeletePhoto: (index: number) => void;
 }
 
 const PolaroidPageCard: React.FC<PolaroidPageCardProps> = ({
@@ -45,6 +47,7 @@ const PolaroidPageCard: React.FC<PolaroidPageCardProps> = ({
   url,
   side,
   onUploadPhoto,
+  onDeletePhoto,
 }) => {
   return (
     <div
@@ -86,10 +89,25 @@ const PolaroidPageCard: React.FC<PolaroidPageCardProps> = ({
             </div>
           )}
 
+          {url && photoIndex >= MAX_ALBUM_PHOTOS && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDeletePhoto(photoIndex);
+              }}
+              aria-label={`delete ${photoIndex + 1} `}
+              title={`delete ${photoIndex + 1} `}
+              className="absolute top-1.5 right-1.5 z-10 w-6 h-6 flex items-center justify-center rounded-full bg-black/55 hover:bg-[#9b3b3b] text-[#f5e6c8] transition-colors cursor-pointer shadow-sm"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+
           {url && (
             <label
               className="absolute bottom-1.5 right-1.5 p-1.5 rounded bg-black/55 hover:bg-black/75 text-[#f5e6c8] cursor-pointer transition-colors"
-              title={`替换第 ${photoIndex + 1} 张照片`}
+              title={`replace ${photoIndex + 1} `}
             >
               <ImagePlus className="w-3 h-3" />
               <input
@@ -119,6 +137,7 @@ export const PolaroidAlbumModal: React.FC<PolaroidAlbumModalProps> = ({
   open,
   photoUrls,
   onUploadPhoto,
+  onDeletePhoto,
   onClose,
 }) => {
   const [spreadIdx, setSpreadIdx] = useState(0);
@@ -129,6 +148,15 @@ export const PolaroidAlbumModal: React.FC<PolaroidAlbumModalProps> = ({
 
   const totalPhotos = Math.max(MAX_ALBUM_PHOTOS, photoUrls.length);
   const totalSpreads = Math.ceil(totalPhotos / 2);
+
+  useEffect(() => {
+    if (spreadIdx >= totalSpreads) {
+      setSpreadIdx(Math.max(0, totalSpreads - 1));
+    }
+    if (nextSpreadIdx !== null && nextSpreadIdx >= totalSpreads) {
+      setNextSpreadIdx(Math.max(0, totalSpreads - 1));
+    }
+  }, [nextSpreadIdx, spreadIdx, totalSpreads]);
 
   useEffect(() => {
     if (!open) {
@@ -217,6 +245,7 @@ export const PolaroidAlbumModal: React.FC<PolaroidAlbumModalProps> = ({
               url={photoUrls[currentLeftIdx] ?? null}
               side="left"
               onUploadPhoto={onUploadPhoto}
+              onDeletePhoto={onDeletePhoto}
             />
           </div>
 
@@ -228,6 +257,7 @@ export const PolaroidAlbumModal: React.FC<PolaroidAlbumModalProps> = ({
               url={photoUrls[isFlippingRtl ? incomingRightIdx : currentRightIdx] ?? null}
               side="right"
               onUploadPhoto={onUploadPhoto}
+              onDeletePhoto={onDeletePhoto}
             />
 
             {/* Animated Flipping Page Leaf (Right -> Left across center spine) */}
@@ -240,6 +270,7 @@ export const PolaroidAlbumModal: React.FC<PolaroidAlbumModalProps> = ({
                     url={photoUrls[currentRightIdx] ?? null}
                     side="right"
                     onUploadPhoto={onUploadPhoto}
+                    onDeletePhoto={onDeletePhoto}
                   />
                 </div>
                 <div className="book-page-back absolute inset-0">
@@ -249,6 +280,7 @@ export const PolaroidAlbumModal: React.FC<PolaroidAlbumModalProps> = ({
                     url={photoUrls[incomingLeftIdx] ?? null}
                     side="left"
                     onUploadPhoto={onUploadPhoto}
+                    onDeletePhoto={onDeletePhoto}
                   />
                 </div>
               </div>

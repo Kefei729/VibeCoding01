@@ -323,6 +323,17 @@ export default function App() {
     });
   }, []);
 
+  const handleDeletePhoto = useCallback((index: number) => {
+    if (index < MAX_ALBUM_PHOTOS) return;
+    setAssets((prev) => {
+      if (index < 0 || index >= prev.photoUrls.length) return prev;
+      const nextPhotos = [...prev.photoUrls];
+      nextPhotos.splice(index, 1);
+      persistPhotos(nextPhotos);
+      return { ...prev, photoUrls: nextPhotos };
+    });
+  }, []);
+
   const showIntro = scenePhase === 'intro';
   const showRoom = scenePhase !== 'ascii' && scenePhase !== 'intro';
   const showAscii = scenePhase === 'ascii' || scenePhase === 'transitionToRoom';
@@ -375,6 +386,7 @@ export default function App() {
             open={activeModal === 'album'}
             photoUrls={assets.photoUrls}
             onUploadPhoto={handleUploadPhoto}
+            onDeletePhoto={handleDeletePhoto}
             onClose={() => setActiveModal(null)}
           />
 
