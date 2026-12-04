@@ -11,6 +11,7 @@ export type OrnamentId =
 
 export type ScenePhase =
   | 'intro'
+  | 'cakeWish'
   | 'room'
   | 'celebrating'
   | 'transitionToAscii'

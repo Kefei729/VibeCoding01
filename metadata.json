@@ -1,6 +1,6 @@
 {
   "name": "To Dear WenXin — Interactive Christmas Birthday Gift",
   "description": "An interactive Three.js Christmas bedroom diorama and ASCII snowfall birthday gift experience for WenXin.",
-  "requestFramePermissions": ["camera"],
+  "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

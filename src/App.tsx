@@ -5,6 +5,7 @@ import {
   giftSoundscape,
 } from './audio/soundscape';
 import { AsciiSnowScene } from './components/AsciiSnowScene';
+import { BirthdayCakeWishScene } from './components/BirthdayCakeWishScene';
 import { BunnyBirthdayNote } from './components/BunnyBirthdayNote';
 import { GestureCameraOverlay } from './components/GestureCameraOverlay';
 import { GiftDock } from './components/GiftDock';
@@ -96,6 +97,9 @@ export default function App() {
   const birthdayNoteTimerRef = useRef<number | null>(null);
   const scenePhaseRef = useRef<ScenePhase>('intro');
   const introVoiceEndedRef = useRef(false);
+  const prewarmedMicStreamRef = useRef<MediaStream | null>(null);
+  const prewarmedMicPromiseRef = useRef<Promise<MediaStream | null> | null>(null);
+  const prewarmedMicCtxRef = useRef<AudioContext | null>(null);
   scenePhaseRef.current = scenePhase;
 
   const [assets, setAssets] = useState<GiftCustomAssets>(() => ({
@@ -115,7 +119,88 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let unmounted = false;
+
+    const audioConstraints: MediaTrackConstraints = {
+      echoCancellation: false,
+      noiseSuppression: false,
+      autoGainControl: false,
+    };
+
+    const storeAudioStream = (audioTracks: MediaStreamTrack[]) => {
+      if (audioTracks.length === 0) return;
+      audioTracks.forEach((t) => {
+        t.enabled = false;
+      });
+      prewarmedMicStreamRef.current = new MediaStream(audioTracks);
+    };
+
+    const prewarmMediaPermissions = async (): Promise<MediaStream | null> => {
+      if (!navigator.mediaDevices?.getUserMedia) return null;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 } },
+          audio: audioConstraints,
+        });
+        if (unmounted) {
+          stream.getTracks().forEach((t) => t.stop());
+          return null;
+        }
+        stream.getVideoTracks().forEach((t) => t.stop());
+        storeAudioStream(stream.getAudioTracks());
+        return prewarmedMicStreamRef.current;
+      } catch {
+        // Retry audio & video independently so camera failure never blocks microphone permission
+        try {
+          const audioStream = await navigator.mediaDevices.getUserMedia({
+            audio: audioConstraints,
+          });
+          if (unmounted) {
+            audioStream.getTracks().forEach((t) => t.stop());
+            return null;
+          }
+          storeAudioStream(audioStream.getAudioTracks());
+        } catch {
+          try {
+            const basicAudio = await navigator.mediaDevices.getUserMedia({ audio: true });
+            if (unmounted) {
+              basicAudio.getTracks().forEach((t) => t.stop());
+              return null;
+            }
+            storeAudioStream(basicAudio.getAudioTracks());
+          } catch {
+            // Mic still requested on user gesture if browser blocks pre-gesture prompt
+          }
+        }
+        try {
+          const videoStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 } },
+          });
+          videoStream.getTracks().forEach((t) => t.stop());
+        } catch {
+          // Camera will prompt later in room gesture overlay
+        }
+        return prewarmedMicStreamRef.current;
+      }
+    };
+
+    prewarmedMicPromiseRef.current = prewarmMediaPermissions();
+
+    const unlockMicCtx = () => {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!prewarmedMicCtxRef.current || prewarmedMicCtxRef.current.state === 'closed') {
+        prewarmedMicCtxRef.current = new AudioCtx();
+      }
+      if (prewarmedMicCtxRef.current.state === 'suspended') {
+        void prewarmedMicCtxRef.current.resume().catch(() => {});
+      }
+    };
+
     const onFirstGesture = () => {
+      unlockMicCtx();
       if (scenePhaseRef.current === 'intro' && !introVoiceEndedRef.current) {
         giftSoundscape.unlockAudioContextOnly();
       } else {
@@ -126,9 +211,18 @@ export default function App() {
     window.addEventListener('touchstart', onFirstGesture, { passive: true });
     window.addEventListener('click', onFirstGesture, { passive: true });
     return () => {
+      unmounted = true;
       window.removeEventListener('pointerdown', onFirstGesture);
       window.removeEventListener('touchstart', onFirstGesture);
       window.removeEventListener('click', onFirstGesture);
+      if (prewarmedMicStreamRef.current) {
+        prewarmedMicStreamRef.current.getTracks().forEach((t) => t.stop());
+        prewarmedMicStreamRef.current = null;
+      }
+      if (prewarmedMicCtxRef.current && prewarmedMicCtxRef.current.state !== 'closed') {
+        void prewarmedMicCtxRef.current.close().catch(() => {});
+        prewarmedMicCtxRef.current = null;
+      }
       if (birthdayNoteTimerRef.current !== null) {
         clearTimeout(birthdayNoteTimerRef.current);
       }
@@ -155,10 +249,40 @@ export default function App() {
     clearTransitionTimers();
     introVoiceEndedRef.current = true;
     giftSoundscape.unlockAndStartRoom();
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (AudioCtx) {
+      if (!prewarmedMicCtxRef.current || prewarmedMicCtxRef.current.state === 'closed') {
+        prewarmedMicCtxRef.current = new AudioCtx();
+      }
+      if (prewarmedMicCtxRef.current.state === 'suspended') {
+        void prewarmedMicCtxRef.current.resume().catch(() => {});
+      }
+    }
+    if (!prewarmedMicStreamRef.current && navigator.mediaDevices?.getUserMedia) {
+      prewarmedMicPromiseRef.current = navigator.mediaDevices
+        .getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+        })
+        .catch(() => navigator.mediaDevices.getUserMedia({ audio: true }))
+        .then((s) => {
+          s.getAudioTracks().forEach((t) => {
+            t.enabled = false;
+          });
+          prewarmedMicStreamRef.current = s;
+          return s;
+        })
+        .catch(() => null);
+    }
     setWhiteVeilOpacity(1);
 
     const t1 = window.setTimeout(() => {
-      setScenePhase('room');
+      setScenePhase('cakeWish');
     }, 480);
 
     const t2 = window.setTimeout(() => {
@@ -167,6 +291,15 @@ export default function App() {
 
     transitionTimersRef.current.push(t1, t2);
   }, [clearTransitionTimers]);
+
+  const handleCakeLightsDimmed = useCallback(() => {
+    setLampOn(false);
+    setCrystalOn(false);
+  }, []);
+
+  const handleCakeWishComplete = useCallback(() => {
+    setScenePhase('room');
+  }, []);
 
   const enterAsciiScene = useCallback(() => {
     clearTransitionTimers();
@@ -354,7 +487,7 @@ export default function App() {
       {showRoom && (
         <>
           <RoomDioramaCanvas
-            blurred={activeModal !== null}
+            blurred={activeModal !== null || scenePhase === 'cakeWish'}
             lampOn={lampOn}
             crystalOn={crystalOn}
             bunnyTucked={bunnyTucked}
@@ -405,6 +538,16 @@ export default function App() {
             />
           )}
         </>
+      )}
+
+      {scenePhase === 'cakeWish' && (
+        <BirthdayCakeWishScene
+          prewarmedMicStreamRef={prewarmedMicStreamRef}
+          prewarmedMicPromiseRef={prewarmedMicPromiseRef}
+          prewarmedMicCtxRef={prewarmedMicCtxRef}
+          onLightsDimmed={handleCakeLightsDimmed}
+          onComplete={handleCakeWishComplete}
+        />
       )}
 
       <AsciiSnowScene

@@ -60,6 +60,50 @@ interface SleighSpark {
   color: string;
 }
 
+interface CircleTrail {
+  id: string;
+  label: string;
+  points: { x: number; y: number; t: number }[];
+  lastSeenAt: number;
+  lastCastAt: number;
+}
+
+interface FrostSnowman {
+  phase: 'casting' | 'whirlwind' | 'snowman';
+  originX: number;
+  originY: number;
+  x: number;
+  y: number;
+  facingRight: boolean;
+  scale: number;
+  age: number;
+  streamMotes: {
+    tOffset: number;
+    spread: number;
+    phase: number;
+    speed: number;
+    char: string;
+    size: number;
+  }[];
+  whirlMotes: {
+    heightNorm: number;
+    angle: number;
+    angularSpeed: number;
+    radialJitter: number;
+    char: string;
+    size: number;
+  }[];
+  burstSparks: {
+    x: number;
+    y: number;
+    vx: number;
+    vy: number;
+    life: number;
+    maxLife: number;
+    char: string;
+  }[];
+}
+
 const SNOW_CHARS = ['·', '*', '✦', '°'];
 const GOLD_LIGHT_COLORS = ['#fef08a', '#fde047', '#facc15', '#fbbf24', '#fef9c3'];
 
@@ -292,83 +336,50 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
     end: null,
   });
 
-  // Single-hand index-finger circling trail & Frozen-inspired ice-magic snowman state
-  const circleTrailRef = useRef<{ x: number; y: number; t: number }[]>([]);
-  const frostSnowmanRef = useRef<{
-    phase: 'idle' | 'casting' | 'whirlwind' | 'snowman';
-    originX: number;
-    originY: number;
-    x: number;
-    y: number;
-    age: number;
-    streamMotes: {
-      tOffset: number;
-      spread: number;
-      phase: number;
-      speed: number;
-      char: string;
-      size: number;
-    }[];
-    whirlMotes: {
-      heightNorm: number;
-      angle: number;
-      angularSpeed: number;
-      radialJitter: number;
-      char: string;
-      size: number;
-    }[];
-    burstSparks: {
-      x: number;
-      y: number;
-      vx: number;
-      vy: number;
-      life: number;
-      maxLife: number;
-      char: string;
-    }[];
-  }>({
-    phase: 'idle',
-    originX: 0,
-    originY: 0,
-    x: 0,
-    y: 0,
-    age: 0,
-    streamMotes: [],
-    whirlMotes: [],
-    burstSparks: [],
-  });
+  // Multi-hand / pointer circling trails & unlimited Frozen-inspired ice-magic snowmen
+  const circleTrailsRef = useRef<Map<string, CircleTrail>>(new Map());
+  const nextTrailIdRef = useRef(1);
+  const frostSnowmenRef = useRef<FrostSnowman[]>([]);
 
-  const recordCirclePoint = (px: number, py: number, now: number, w: number, h: number): boolean => {
-    const trail = circleTrailRef.current;
-    const lastPt = trail[trail.length - 1];
+  const recordCirclePoint = (
+    trail: CircleTrail,
+    px: number,
+    py: number,
+    now: number,
+    w: number,
+    h: number,
+  ): boolean => {
+    const pts = trail.points;
+    const lastPt = pts[pts.length - 1];
     if (!lastPt || Math.hypot(px - lastPt.x, py - lastPt.y) >= 4) {
-      trail.push({ x: px, y: py, t: now });
+      pts.push({ x: px, y: py, t: now });
     }
-    while (trail.length > 0 && now - trail[0].t > 1900) {
-      trail.shift();
+    trail.lastSeenAt = now;
+    while (pts.length > 0 && now - pts[0].t > 1900) {
+      pts.shift();
     }
 
-    if (trail.length >= 10 && frostSnowmanRef.current.phase === 'idle') {
+    if (pts.length >= 10 && now - trail.lastCastAt >= 750) {
       let cx = 0;
       let cy = 0;
-      for (const pt of trail) {
+      for (const pt of pts) {
         cx += pt.x;
         cy += pt.y;
       }
-      cx /= trail.length;
-      cy /= trail.length;
+      cx /= pts.length;
+      cy /= pts.length;
 
       let avgR = 0;
-      for (const pt of trail) {
+      for (const pt of pts) {
         avgR += Math.hypot(pt.x - cx, pt.y - cy);
       }
-      avgR /= trail.length;
+      avgR /= pts.length;
 
       if (avgR >= 18 && avgR <= 340) {
         let totalAngle = 0;
-        for (let k = 1; k < trail.length; k++) {
-          const a1 = Math.atan2(trail[k - 1].y - cy, trail[k - 1].x - cx);
-          const a2 = Math.atan2(trail[k].y - cy, trail[k].x - cx);
+        for (let k = 1; k < pts.length; k++) {
+          const a1 = Math.atan2(pts[k - 1].y - cy, pts[k - 1].x - cx);
+          const a2 = Math.atan2(pts[k].y - cy, pts[k].x - cx);
           let dA = a2 - a1;
           if (dA > Math.PI) dA -= Math.PI * 2;
           if (dA < -Math.PI) dA += Math.PI * 2;
@@ -383,19 +394,39 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
           const fCenterY = h * 0.62 + tHeight * 0.2 + 10;
           const groundY = Math.min(h - 48, fCenterY + 34);
 
-          let targetX = Math.max(88, Math.min(w - 88, originX));
+          let targetX = Math.max(84, Math.min(w - 84, originX));
           const trunkCenter = w * 0.5;
           if (Math.abs(targetX - trunkCenter) < 68) {
             targetX = originX >= trunkCenter ? trunkCenter + 96 : trunkCenter - 96;
           }
 
+          // Gently separate if another snowman is already right on this exact spot
+          const existing = frostSnowmenRef.current;
+          for (let attempt = 0; attempt < 6; attempt++) {
+            const crowded = existing.some((sm) => Math.abs(sm.x - targetX) < 38);
+            if (!crowded) break;
+            const stepDir = attempt % 2 === 0 ? 1 : -1;
+            const offset = (Math.floor(attempt / 2) + 1) * 44 * stepDir;
+            const candidate = Math.max(72, Math.min(w - 72, targetX + offset));
+            if (Math.abs(candidate - trunkCenter) >= 64) {
+              targetX = candidate;
+            }
+          }
+
+          const existingCount = existing.length;
+          const targetY = groundY + ((existingCount % 3) - 1) * 6;
+          const snowmanScale = 0.92 + ((existingCount * 7) % 5) * 0.04;
+          const facingRight = targetX <= trunkCenter;
+
           const frostChars = ['❄', '*', '✦', '·', '~', '°'];
-          frostSnowmanRef.current = {
+          frostSnowmenRef.current.push({
             phase: 'casting',
             originX,
             originY,
             x: targetX,
-            y: groundY,
+            y: targetY,
+            facingRight,
+            scale: snowmanScale,
             age: 0,
             streamMotes: Array.from({ length: 56 }, (_, idx) => ({
               tOffset: (idx / 56) * 0.85,
@@ -414,8 +445,9 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
               size: 6.5 + (idx % 3) * 1.6,
             })),
             burstSparks: [],
-          };
-          circleTrailRef.current = [];
+          });
+          trail.points = [];
+          trail.lastCastAt = now;
           return true;
         }
       }
@@ -529,7 +561,7 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
                   pctx.stroke();
 
                   const open = isOpenHand(hand);
-                  const pointing = hands.length === 1 && isIndexPointing(hand);
+                  const pointing = !bothOpenNow && isIndexPointing(hand);
                   for (let i = 0; i < hand.length; i++) {
                     const px = (1 - hand[i].x) * pipCanvas.width;
                     const py = hand[i].y * pipCanvas.height;
@@ -557,7 +589,11 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
             }
 
             if (hands.length >= 2 && isOpenHand(hands[0]) && isOpenHand(hands[1])) {
-              circleTrailRef.current = [];
+              for (const [key, trail] of circleTrailsRef.current.entries()) {
+                if (key !== 'pointer') {
+                  trail.points = [];
+                }
+              }
               const w = window.innerWidth;
               const h = window.innerHeight;
               const pA: Point2D = {
@@ -596,17 +632,63 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
                 handPathRef.current.right = null;
               }
 
-              // Single-hand index finger circling gesture detection
-              if (hands.length === 1 && isIndexPointing(hands[0])) {
-                const w = window.innerWidth;
-                const h = window.innerHeight;
-                const ix = (1 - hands[0][8].x) * w;
-                const iy = hands[0][8].y * h;
-                recordCirclePoint(ix, iy, now, w, h);
-              } else if (!pointerPathRef.current.dragging) {
-                const trail = circleTrailRef.current;
-                while (trail.length > 0 && now - trail[0].t > 650) {
-                  trail.shift();
+              // Track index-finger circling independently for EVERY pointing hand (left, right, or both)
+              const w = window.innerWidth;
+              const h = window.innerHeight;
+              const trails = circleTrailsRef.current;
+              const matchedIds = new Set<string>();
+
+              hands.forEach((hand, hIdx) => {
+                if (!isIndexPointing(hand)) return;
+                const ix = (1 - hand[8].x) * w;
+                const iy = hand[8].y * h;
+                const label = results.handednesses?.[hIdx]?.[0]?.categoryName ?? `H${hIdx}`;
+
+                let bestTrail: CircleTrail | null = null;
+                let bestDist = 185;
+                for (const trail of trails.values()) {
+                  if (trail.id === 'pointer' || matchedIds.has(trail.id)) continue;
+                  if (now - trail.lastSeenAt > 700) continue;
+                  const lastPt = trail.points[trail.points.length - 1];
+                  if (!lastPt) {
+                    if (trail.label === label && !bestTrail) {
+                      bestTrail = trail;
+                    }
+                    continue;
+                  }
+                  const d = Math.hypot(ix - lastPt.x, iy - lastPt.y);
+                  if (d < bestDist) {
+                    bestDist = d;
+                    bestTrail = trail;
+                  }
+                }
+
+                if (!bestTrail) {
+                  const id = `hand-${nextTrailIdRef.current++}`;
+                  bestTrail = {
+                    id,
+                    label,
+                    points: [],
+                    lastSeenAt: now,
+                    lastCastAt: 0,
+                  };
+                  trails.set(id, bestTrail);
+                } else {
+                  bestTrail.label = label;
+                }
+
+                matchedIds.add(bestTrail.id);
+                recordCirclePoint(bestTrail, ix, iy, now, w, h);
+              });
+
+              // Age out unmatched hand trails cleanly
+              for (const [id, trail] of trails.entries()) {
+                if (id === 'pointer' || matchedIds.has(id)) continue;
+                while (trail.points.length > 0 && now - trail.points[0].t > 650) {
+                  trail.points.shift();
+                }
+                if (trail.points.length === 0 && now - trail.lastSeenAt > 1200) {
+                  trails.delete(id);
                 }
               }
             }
@@ -658,7 +740,14 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
     // Pointer/Touch drag: straight drag draws sky sleigh path, circular drag casts Frost Snowman
     const onPointerDown = (e: PointerEvent) => {
       const now = performance.now();
-      circleTrailRef.current = [{ x: e.clientX, y: e.clientY, t: now }];
+      const existingPointer = circleTrailsRef.current.get('pointer');
+      circleTrailsRef.current.set('pointer', {
+        id: 'pointer',
+        label: 'pointer',
+        points: [{ x: e.clientX, y: e.clientY, t: now }],
+        lastSeenAt: now,
+        lastCastAt: existingPointer?.lastCastAt ?? 0,
+      });
       pointerPathRef.current = {
         dragging: true,
         start: { x: e.clientX, y: e.clientY },
@@ -668,7 +757,11 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
     const onPointerMove = (e: PointerEvent) => {
       if (!pointerPathRef.current.dragging) return;
       pointerPathRef.current.end = { x: e.clientX, y: e.clientY };
-      if (recordCirclePoint(e.clientX, e.clientY, performance.now(), width, height)) {
+      const pointerTrail = circleTrailsRef.current.get('pointer');
+      if (
+        pointerTrail &&
+        recordCirclePoint(pointerTrail, e.clientX, e.clientY, performance.now(), width, height)
+      ) {
         pointerPathRef.current.dragging = false;
       }
     };
@@ -710,51 +803,114 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
     const sleighSparks: SleighSpark[] = [];
     let flightT = 0;
 
-    /** Star of Bethlehem with refined tiny sub-ring micro-dots beneath/around */
+    /** Compact, slender faceted golden Bethlehem star inspired by vintage illustration */
     const drawBethlehemStar = (cx: number, cy: number, elapsed: number, scale = 1) => {
-      const pulse = 1 + Math.sin(elapsed * 3.2) * 0.1;
+      const pulse = 1 + Math.sin(elapsed * 2.8) * 0.05;
       ctx.save();
       ctx.translate(cx, cy);
       ctx.scale(scale, scale);
 
-      const halo = ctx.createRadialGradient(0, 0, 2, 0, 0, 42 * pulse);
-      halo.addColorStop(0, 'rgba(255, 250, 205, 0.95)');
-      halo.addColorStop(0.35, 'rgba(253, 224, 71, 0.42)');
-      halo.addColorStop(1, 'rgba(253, 224, 71, 0)');
+      // Tight warm golden aura (never oversized)
+      const halo = ctx.createRadialGradient(0, 0, 1, 0, 0, 26 * pulse);
+      halo.addColorStop(0, 'rgba(255, 250, 214, 0.92)');
+      halo.addColorStop(0.45, 'rgba(250, 204, 21, 0.34)');
+      halo.addColorStop(1, 'rgba(250, 204, 21, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(0, 0, 42 * pulse, 0, Math.PI * 2);
+      ctx.arc(0, 0, 26 * pulse, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.shadowColor = '#fde047';
-      ctx.shadowBlur = 14;
-      ctx.fillStyle = '#fef9c3';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
+      // 8 slender faceted rays: top spike, 4 diagonal rays, 2 horizontal rays, slightly longer bottom stem
+      const rayTips: { angle: number; len: number }[] = [
+        { angle: -Math.PI / 2, len: 14.5 },     // top
+        { angle: -Math.PI / 4, len: 9.8 },      // upper-right
+        { angle: 0, len: 12.2 },                // right
+        { angle: Math.PI / 4, len: 9.4 },       // lower-right
+        { angle: Math.PI / 2, len: 18.2 },      // bottom stem
+        { angle: (3 * Math.PI) / 4, len: 9.4 }, // lower-left
+        { angle: Math.PI, len: 12.2 },          // left
+        { angle: -(3 * Math.PI) / 4, len: 9.8 },// upper-left
+      ];
+      const valleyR = 3.1 * pulse;
 
-      ctx.font = 'bold 11px "JetBrains Mono", monospace';
-      ctx.fillText('·', 0, -22);
-      ctx.fillText('|', 0, -13);
-      ctx.fillText('|', 0, 12);
-      ctx.fillText('|', 0, 21);
-      ctx.fillText('·', 0, 30);
+      ctx.save();
+      ctx.shadowColor = 'rgba(250, 204, 21, 0.72)';
+      ctx.shadowBlur = 10;
 
-      ctx.fillText('·', -24, 0);
-      ctx.fillText('─', -13, 0);
-      ctx.fillText('─', 13, 0);
-      ctx.fillText('·', 24, 0);
+      // Draw each ray as two beveled triangular facets (light gold half + burnished antique gold half)
+      for (let i = 0; i < rayTips.length; i++) {
+        const curr = rayTips[i];
+        const prev = rayTips[(i - 1 + rayTips.length) % rayTips.length];
+        const next = rayTips[(i + 1) % rayTips.length];
 
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.85)';
-      ctx.font = '6px "JetBrains Mono", monospace';
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2 + elapsed * 0.7;
-        ctx.fillText('·', Math.cos(a) * 8.5, Math.sin(a) * 8.5);
+        const tipX = Math.cos(curr.angle) * curr.len * pulse;
+        const tipY = Math.sin(curr.angle) * curr.len * pulse;
+
+        const leftAngle = (curr.angle + prev.angle) * 0.5;
+        let leftDelta = curr.angle - prev.angle;
+        if (leftDelta < 0) leftDelta += Math.PI * 2;
+        const vLeftAngle = curr.angle - leftDelta * 0.5;
+        let rightDelta = next.angle - curr.angle;
+        if (rightDelta < 0) rightDelta += Math.PI * 2;
+        const vRightAngle = curr.angle + rightDelta * 0.5;
+        void leftAngle;
+
+        const lx = Math.cos(vLeftAngle) * valleyR;
+        const ly = Math.sin(vLeftAngle) * valleyR;
+        const rx = Math.cos(vRightAngle) * valleyR;
+        const ry = Math.sin(vRightAngle) * valleyR;
+
+        // Lit facet
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(lx, ly);
+        ctx.lineTo(tipX, tipY);
+        ctx.closePath();
+        ctx.fillStyle = '#f6d167';
+        ctx.fill();
+
+        // Shaded gold facet
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(tipX, tipY);
+        ctx.lineTo(rx, ry);
+        ctx.closePath();
+        ctx.fillStyle = '#c8871c';
+        ctx.fill();
+
+        // Crisp subtle antique-gold edge
+        ctx.strokeStyle = 'rgba(146, 94, 15, 0.78)';
+        ctx.lineWidth = 0.65;
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.lineTo(tipX, tipY);
+        ctx.lineTo(rx, ry);
+        ctx.stroke();
+
+        // Highlight ridge line down the spine of the ray
+        ctx.strokeStyle = 'rgba(255, 251, 224, 0.72)';
+        ctx.lineWidth = 0.55;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(tipX * 0.88, tipY * 0.88);
+        ctx.stroke();
       }
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 17px "JetBrains Mono", monospace';
-      ctx.fillText('✦', 0, 0);
+      // Bright pale-cream starburst glint right at the center
+      ctx.fillStyle = '#fffef2';
+      ctx.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const a = -Math.PI / 2 + (k * Math.PI) / 4;
+        const r = k % 2 === 0 ? 4.4 : 1.3;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
 
+      ctx.restore();
       ctx.restore();
     };
 
@@ -914,7 +1070,7 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
       ctx.restore();
     };
 
-    /** Cute minimalist 2D ASCII snowman formed from converged ice-frozen snowflakes */
+    /** Three solid white-filled snowballs snowman with detailed facial features, scarf, buttons & twig arms */
     const drawAsciiSnowman = (
       cx: number,
       cy: number,
@@ -923,9 +1079,11 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
       alpha = 1,
       scale = 1,
     ) => {
-      const bobY = Math.abs(Math.sin(elapsed * 3.4)) * 2.4;
-      const waddle = Math.sin(elapsed * 3.4) * 0.04;
-      const armWave = Math.sin(elapsed * 2.8) > 0;
+      const bobY = Math.abs(Math.sin(elapsed * 3.1)) * 2.2;
+      const waddle = Math.sin(elapsed * 3.1) * 0.035;
+      const armWave = Math.sin(elapsed * 2.8) * 0.16;
+      const scarfSway = Math.sin(elapsed * 3.6) * 2.2;
+      const dir = facingRight ? 1 : -1;
 
       ctx.save();
       ctx.translate(cx, cy - bobY);
@@ -935,51 +1093,202 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
-      // Pale ice-blue frost aura
-      ctx.shadowColor = 'rgba(125, 211, 252, 0.58)';
-      ctx.shadowBlur = 11;
+      const drawWhiteSnowball = (bx: number, by: number, rx: number, ry: number) => {
+        ctx.save();
+        ctx.shadowColor = 'rgba(186, 230, 253, 0.55)';
+        ctx.shadowBlur = 12;
 
-      // Top hat with frosty pale-blue brim highlight
-      ctx.fillStyle = '#bae6fd';
-      ctx.font = 'bold 9px "JetBrains Mono", monospace';
-      ctx.fillText('___', 0, -29);
-      ctx.fillStyle = '#7dd3fc';
-      ctx.fillText('===', 0, -24);
-      ctx.fillStyle = '#e0f2fe';
-      ctx.fillText('-----', 0, -20);
+        const grad = ctx.createRadialGradient(
+          bx - rx * 0.28,
+          by - ry * 0.32,
+          rx * 0.12,
+          bx + rx * 0.08,
+          by + ry * 0.1,
+          Math.max(rx, ry) * 1.08,
+        );
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.68, '#f8fafc');
+        grad.addColorStop(0.92, '#e2effa');
+        grad.addColorStop(1, '#cbe3f7');
 
-      // Head with eyes & carrot nose
-      ctx.fillStyle = '#f0f9ff';
-      ctx.font = 'bold 10px "JetBrains Mono", monospace';
-      ctx.fillText('( · · )', 0, -13);
-      ctx.fillStyle = '#fb923c';
-      ctx.fillText(facingRight ? '>' : '<', facingRight ? 3 : -3, -11);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
 
-      // Burgundy/crimson festive scarf
+        ctx.shadowBlur = 0;
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(186, 222, 247, 0.72)';
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      // --- 1. Three white-filled spheres (bottom -> middle -> head) ---
+      drawWhiteSnowball(0, 3, 19.5, 16); // Bottom snowball
+      drawWhiteSnowball(0, -15.5, 14.5, 12.2); // Middle snowball
+
+      // Twig arms emerging from both sides of the middle snowball
+      const drawTwigArm = (side: -1 | 1) => {
+        ctx.save();
+        ctx.translate(side * 13.5, -16);
+        ctx.rotate(side * (-0.28 + armWave));
+        ctx.strokeStyle = '#9a6b44';
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(side * 14, -7.5);
+        // Forked little twig fingers
+        ctx.moveTo(side * 9.5, -5.2);
+        ctx.lineTo(side * 13, -11.5);
+        ctx.moveTo(side * 11.5, -6.2);
+        ctx.lineTo(side * 17, -4.8);
+        ctx.stroke();
+        ctx.restore();
+      };
+      drawTwigArm(-1);
+      drawTwigArm(1);
+
+      // 3 dark coal buttons down the middle white snowball
+      ctx.fillStyle = '#1e293b';
+      [-17, -12, -7].forEach((btnY) => {
+        ctx.beginPath();
+        ctx.arc(dir * 1.2, btnY, 1.45, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Top snowball (head)
+      drawWhiteSnowball(0, -33.5, 11.2, 10.2);
+
+      // --- 2. Cozy Crimson & Cream Knit Scarf around the neck ---
+      ctx.save();
+      // Fluttering scarf tail draping over the upper chest
+      ctx.beginPath();
+      ctx.moveTo(-4 * dir, -23.5);
+      ctx.quadraticCurveTo(-8.5 * dir + scarfSway * 0.4, -15.5, -6.5 * dir + scarfSway, -7.5);
+      ctx.lineTo(-1.2 * dir + scarfSway, -8.3);
+      ctx.quadraticCurveTo(-2.5 * dir + scarfSway * 0.3, -16, 0.8 * dir, -23.5);
+      ctx.closePath();
       ctx.fillStyle = '#be123c';
-      ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
-      ctx.fillText('~===~', 0, -5);
-      ctx.fillText(facingRight ? '/' : '\\', facingRight ? -7 : 7, 0);
+      ctx.fill();
 
-      // Icy pale-blue snow body + twig arms
-      ctx.fillStyle = '#e0f2fe';
-      ctx.font = 'bold 10px "JetBrains Mono", monospace';
-      ctx.fillText('(  :  )', 0, 3);
-      ctx.fillStyle = '#d6b48a';
-      ctx.fillText(armWave ? '\\' : '/', -18, 1);
-      ctx.fillText(armWave ? '/' : '\\', 18, 1);
+      // Cream stripe & fringe on hanging scarf tail
+      ctx.strokeStyle = '#fef3c7';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-5.8 * dir + scarfSway * 0.82, -10.4);
+      ctx.lineTo(-1.9 * dir + scarfSway * 0.82, -11);
+      ctx.stroke();
 
-      // Bottom snow round
-      ctx.fillStyle = '#bae6fd';
-      ctx.fillText('(   ·   )', 0, 12);
+      ctx.strokeStyle = '#fda4af';
+      ctx.lineWidth = 0.9;
+      [-5.8, -4.0, -2.2].forEach((fx) => {
+        ctx.beginPath();
+        ctx.moveTo(fx * dir + scarfSway, -7.8);
+        ctx.lineTo(fx * dir + scarfSway * 1.1, -5.3);
+        ctx.stroke();
+      });
 
-      // Orbiting tiny ice crystals
-      ctx.shadowBlur = 4;
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.78)';
+      // Snug scarf collar wrapping neck
+      ctx.fillStyle = '#e11d48';
+      ctx.beginPath();
+      ctx.ellipse(0, -24.5, 11.4, 3.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#9f1239';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+
+      // Subtle cream knit dots along scarf collar
+      ctx.fillStyle = '#fef3c7';
+      for (let sx = -7; sx <= 7; sx += 3.5) {
+        ctx.beginPath();
+        ctx.arc(sx, -24.5, 0.75, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // --- 3. Detailed Snowman Facial Features ---
+      const faceShift = dir * 1.4;
+
+      // Rosy winter cheeks
+      ctx.fillStyle = 'rgba(251, 113, 133, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(faceShift - 5.4, -32.2, 2.1, 1.3, 0, 0, Math.PI * 2);
+      ctx.ellipse(faceShift + 5.4, -32.2, 2.1, 1.3, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Shiny coal eyes with tiny white highlight glint
+      [-3.6, 3.6].forEach((ex) => {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(faceShift + ex, -35.8, 1.55, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(faceShift + ex - 0.45, -36.3, 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Happy coal-pebble smile arc
+      ctx.fillStyle = '#1e293b';
+      const smileOffsets: [number, number][] = [
+        [-3.6, -30.5],
+        [-1.9, -29.4],
+        [0, -29.0],
+        [1.9, -29.4],
+        [3.6, -30.5],
+      ];
+      smileOffsets.forEach(([mx, my]) => {
+        ctx.beginPath();
+        ctx.arc(faceShift + mx, my, 0.75, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Carrot nose (orange tapered cone pointing slightly forward)
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(faceShift, -34.2);
+      ctx.lineTo(faceShift + dir * 7.8, -32.8);
+      ctx.lineTo(faceShift, -31.8);
+      ctx.closePath();
+      ctx.fillStyle = '#fb923c';
+      ctx.fill();
+      ctx.strokeStyle = '#ea580c';
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
+      ctx.restore();
+
+      // --- 4. Cozy Top Hat with Crimson Ribbon Band ---
+      ctx.save();
+      ctx.translate(0, -42.5);
+      ctx.rotate(-0.05 * dir);
+      // Hat crown
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.roundRect(-6.8, -11, 13.6, 11, [2.5, 2.5, 0, 0]);
+      ctx.fill();
+      // Hat crimson ribbon band
+      ctx.fillStyle = '#be123c';
+      ctx.fillRect(-6.8, -3.2, 13.6, 2.5);
+      // Hat brim
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 10.8, 2.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+      ctx.restore();
+
+      // Tiny orbiting winter ice sparkles around snowman
+      ctx.shadowColor = 'rgba(125, 211, 252, 0.7)';
+      ctx.shadowBlur = 5;
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.86)';
       ctx.font = '8px "JetBrains Mono", monospace';
       const cA = elapsed * 2.1;
-      ctx.fillText('❄', Math.cos(cA) * 28, Math.sin(cA) * 14 - 4);
-      ctx.fillText('·', Math.cos(cA + Math.PI) * 26, Math.sin(cA + Math.PI) * 14 + 4);
+      ctx.fillText('❄', Math.cos(cA) * 30, Math.sin(cA) * 18 - 14);
+      ctx.fillText('·', Math.cos(cA + Math.PI) * 28, Math.sin(cA + Math.PI) * 16 - 4);
 
       ctx.restore();
     };
@@ -1427,29 +1736,31 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
           ctx.fillText('❄', sx, sy);
           ctx.restore();
         } else {
-          drawBethlehemStar(treeCenterX, treeBaseY - treeHeight - 18, elapsed, 1.05);
+          drawBethlehemStar(treeCenterX, treeBaseY - treeHeight - 13, elapsed, 1.0);
         }
       }
 
-      // 3. Single-hand index-finger twirl -> Frozen magic ribbon descending to the ground -> frost whirlwind -> grounded snowman
-      const trail = circleTrailRef.current;
-      if (!pointerPathRef.current.dragging && trail.length > 0) {
-        while (trail.length > 0 && now - trail[0].t > 1900) {
-          trail.shift();
+      // 3. Per-hand / pointer circling trails -> Frozen magic ribbons descending -> frost whirlwinds -> unlimited grounded snowmen
+      for (const [id, trailObj] of circleTrailsRef.current.entries()) {
+        const pts = trailObj.points;
+        if (!(id === 'pointer' && pointerPathRef.current.dragging)) {
+          while (pts.length > 0 && now - pts[0].t > 1900) {
+            pts.shift();
+          }
         }
-      }
-      if (trail.length > 1 && frostSnowmanRef.current.phase === 'idle') {
-        for (let i = 0; i < trail.length; i++) {
-          const pt = trail[i];
-          const ageAlpha = Math.max(0, 1 - (now - pt.t) / 1900);
-          ctx.save();
-          ctx.globalAlpha = ageAlpha * 0.78;
-          ctx.fillStyle = i % 2 === 0 ? '#bae6fd' : '#e0f2fe';
-          ctx.shadowColor = '#7dd3fc';
-          ctx.shadowBlur = 7;
-          ctx.font = `${i === trail.length - 1 ? 12 : 8}px "JetBrains Mono", monospace`;
-          ctx.fillText(i === trail.length - 1 ? '❄' : '·', pt.x, pt.y);
-          ctx.restore();
+        if (pts.length > 1) {
+          for (let i = 0; i < pts.length; i++) {
+            const pt = pts[i];
+            const ageAlpha = Math.max(0, 1 - (now - pt.t) / 1900);
+            ctx.save();
+            ctx.globalAlpha = ageAlpha * 0.78;
+            ctx.fillStyle = i % 2 === 0 ? '#bae6fd' : '#e0f2fe';
+            ctx.shadowColor = '#7dd3fc';
+            ctx.shadowBlur = 7;
+            ctx.font = `${i === pts.length - 1 ? 12 : 8}px "JetBrains Mono", monospace`;
+            ctx.fillText(i === pts.length - 1 ? '❄' : '·', pt.x, pt.y);
+            ctx.restore();
+          }
         }
       }
 
@@ -1473,188 +1784,204 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
         ctx.restore();
       };
 
-      const fsm = frostSnowmanRef.current;
-      if (fsm.phase === 'casting') {
+      const expiredSnowmen = new Set<FrostSnowman>();
+      const snowmen = frostSnowmenRef.current;
+      // Sort by y so snowmen slightly further forward layer naturally in front
+      const orderedSnowmen = snowmen.length > 1 ? [...snowmen].sort((a, b) => a.y - b.y) : snowmen;
+
+      for (let sIdx = 0; sIdx < orderedSnowmen.length; sIdx++) {
+        const fsm = orderedSnowmen[sIdx];
         fsm.age += dt;
-        const castDur = 0.95;
-        const p = Math.min(1, fsm.age / castDur);
-        const easeP = 1 - Math.pow(1 - p, 1.8);
 
-        // Sweeping Frozen S-curve magic path from fingertip swirl down to the snowy ground spot
-        const ctrl1X = fsm.originX + (fsm.x >= fsm.originX ? 75 : -75);
-        const ctrl1Y = fsm.originY + (fsm.y - fsm.originY) * 0.25;
-        const ctrl2X = fsm.x - (fsm.x >= fsm.originX ? 55 : -55);
-        const ctrl2Y = fsm.y - 75;
+        if (fsm.phase === 'casting') {
+          const castDur = 0.95;
+          const p = Math.min(1, fsm.age / castDur);
+          const easeP = 1 - Math.pow(1 - p, 1.8);
 
-        const evalStreamPoint = (u: number): Point2D => {
-          const omt = 1 - u;
-          return {
-            x:
-              omt * omt * omt * fsm.originX +
-              3 * omt * omt * u * ctrl1X +
-              3 * omt * u * u * ctrl2X +
-              u * u * u * fsm.x,
-            y:
-              omt * omt * omt * fsm.originY +
-              3 * omt * omt * u * ctrl1Y +
-              3 * omt * u * u * ctrl2Y +
-              u * u * u * (fsm.y + 12),
-          };
-        };
+          // Sweeping Frozen S-curve magic path from fingertip swirl down to the snowy ground spot
+          const ctrl1X = fsm.originX + (fsm.x >= fsm.originX ? 75 : -75);
+          const ctrl1Y = fsm.originY + (fsm.y - fsm.originY) * 0.25;
+          const ctrl2X = fsm.x - (fsm.x >= fsm.originX ? 55 : -55);
+          const ctrl2Y = fsm.y - 75;
 
-        // Hand-sparkling Elsa palm frost flare at origin while casting
-        const flareAlpha = Math.max(0, 1 - p * 1.15);
-        if (flareAlpha > 0) {
-          ctx.save();
-          ctx.globalAlpha = flareAlpha * 0.8;
-          const handGlow = ctx.createRadialGradient(fsm.originX, fsm.originY, 1, fsm.originX, fsm.originY, 34);
-          handGlow.addColorStop(0, 'rgba(224, 242, 254, 0.85)');
-          handGlow.addColorStop(0.5, 'rgba(125, 211, 252, 0.35)');
-          handGlow.addColorStop(1, 'rgba(125, 211, 252, 0)');
-          ctx.fillStyle = handGlow;
-          ctx.beginPath();
-          ctx.arc(fsm.originX, fsm.originY, 34, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        }
-
-        // Render shimmering ribbon of Frozen ice dust & snowflakes streaming down toward ground
-        fsm.streamMotes.forEach((m, idx) => {
-          const localU = easeP - m.tOffset * 0.42;
-          if (localU < 0 || localU > 1) return;
-          const pt = evalStreamPoint(localU);
-          const curl = Math.sin(elapsed * m.speed + m.phase) * (8 + localU * 14);
-          const fadeTail = Math.max(0, 1 - (easeP - localU) * 2.2);
-
-          ctx.save();
-          ctx.globalAlpha = fadeTail * 0.92;
-          ctx.fillStyle = idx % 3 === 0 ? '#ffffff' : idx % 3 === 1 ? '#bae6fd' : '#7dd3fc';
-          ctx.shadowColor = '#7dd3fc';
-          ctx.shadowBlur = 7;
-          ctx.font = `${m.size}px "JetBrains Mono", monospace`;
-          ctx.fillText(m.char, pt.x + curl + m.spread * (1 - localU * 0.35), pt.y + Math.cos(m.phase + elapsed * 3) * 5);
-          ctx.restore();
-        });
-
-        // Bright leading ice-magic comet tip reaching the ground
-        const headPt = evalStreamPoint(easeP);
-        ctx.save();
-        ctx.fillStyle = '#e0f2fe';
-        ctx.shadowColor = '#38bdf8';
-        ctx.shadowBlur = 16;
-        ctx.font = 'bold 14px "JetBrains Mono", monospace';
-        ctx.fillText('❄', headPt.x, headPt.y);
-        ctx.restore();
-
-        if (fsm.age >= castDur) {
-          fsm.phase = 'whirlwind';
-          fsm.age = 0;
-        }
-      } else if (fsm.phase === 'whirlwind') {
-        fsm.age += dt;
-        const whirlDur = 1.35;
-        const p = Math.min(1, fsm.age / whirlDur);
-        const buildP = smoothstep(0.18, 0.96, p);
-
-        // Frosty ground mist splash spreading beneath the snowman on the floor
-        drawGroundSnowPatch(fsm.x, fsm.y, Math.min(1, p * 2.2), 0.75 + Math.sin(p * Math.PI) * 0.55);
-
-        // Snowman crystallizes upward out of the ground snow whirlwind
-        if (buildP > 0.05) {
-          drawAsciiSnowman(fsm.x, fsm.y, true, elapsed, buildP * 0.95, 0.75 + buildP * 0.25);
-        }
-
-        // Flying twig branches spiraling inward from the air into the snowman's sides (Frozen Olaf moment)
-        if (p < 0.82) {
-          const twigP = smoothstep(0.1, 0.78, p);
-          const leftTwigX = fsm.x - (1 - twigP) * 95 - 18;
-          const leftTwigY = fsm.y - 26 * (1 - twigP) + 1;
-          const rightTwigX = fsm.x + (1 - twigP) * 105 + 18;
-          const rightTwigY = fsm.y - 34 * (1 - twigP) + 1;
-          ctx.save();
-          ctx.globalAlpha = 0.9 * (1 - Math.max(0, (twigP - 0.85) * 6));
-          ctx.fillStyle = '#d6b48a';
-          ctx.shadowColor = '#bae6fd';
-          ctx.shadowBlur = 5;
-          ctx.font = 'bold 11px "JetBrains Mono", monospace';
-          ctx.fillText('\\_', leftTwigX, leftTwigY);
-          ctx.fillText('_/', rightTwigX, rightTwigY);
-          ctx.restore();
-        }
-
-        // Upward-twisting Frozen snow whirlwind rising from groundY around the forming snowman
-        const swirlFade = p > 0.75 ? Math.max(0, 1 - (p - 0.75) / 0.25) : 1;
-        fsm.whirlMotes.forEach((m, idx) => {
-          m.angle += m.angularSpeed * dt;
-          const hNorm = (m.heightNorm + p * 0.65) % 1;
-          // Wide snow splash on ground (hNorm ~ 0), tapering upward into a whirlwind plume
-          const coneR = (46 - hNorm * 24) * m.radialJitter * (0.7 + (1 - p * 0.35) * 0.45);
-          const wx = fsm.x + Math.cos(m.angle) * coneR;
-          const wy = fsm.y + 16 - hNorm * 66;
-
-          ctx.save();
-          ctx.globalAlpha = swirlFade * (0.45 + (1 - hNorm) * 0.5);
-          ctx.fillStyle = idx % 3 === 0 ? '#ffffff' : idx % 3 === 1 ? '#bae6fd' : '#7dd3fc';
-          ctx.shadowColor = '#7dd3fc';
-          ctx.shadowBlur = 8;
-          ctx.font = `bold ${m.size}px "JetBrains Mono", monospace`;
-          ctx.fillText(m.char, wx, wy);
-          ctx.restore();
-        });
-
-        if (fsm.age >= whirlDur) {
-          fsm.phase = 'snowman';
-          fsm.age = 0;
-          fsm.burstSparks = Array.from({ length: 22 }, (_, idx) => {
-            const a = (idx / 22) * Math.PI * 2 + Math.random() * 0.25;
-            const spd = 24 + Math.random() * 44;
+          const evalStreamPoint = (u: number): Point2D => {
+            const omt = 1 - u;
             return {
-              x: fsm.x,
-              y: fsm.y - 6,
-              vx: Math.cos(a) * spd,
-              vy: Math.sin(a) * spd - 12,
-              life: 0,
-              maxLife: 0.75 + Math.random() * 0.4,
-              char: idx % 2 === 0 ? '❄' : '✦',
+              x:
+                omt * omt * omt * fsm.originX +
+                3 * omt * omt * u * ctrl1X +
+                3 * omt * u * u * ctrl2X +
+                u * u * u * fsm.x,
+              y:
+                omt * omt * omt * fsm.originY +
+                3 * omt * omt * u * ctrl1Y +
+                3 * omt * u * u * ctrl2Y +
+                u * u * u * (fsm.y + 12),
             };
-          });
-        }
-      } else if (fsm.phase === 'snowman') {
-        fsm.age += dt;
-        const holdDur = 9.5;
-        const fadeDur = 1.0;
+          };
 
-        for (let i = fsm.burstSparks.length - 1; i >= 0; i--) {
-          const sp = fsm.burstSparks[i];
-          sp.life += dt;
-          if (sp.life >= sp.maxLife) {
-            fsm.burstSparks.splice(i, 1);
-            continue;
+          // Hand-sparkling Elsa palm frost flare at origin while casting
+          const flareAlpha = Math.max(0, 1 - p * 1.15);
+          if (flareAlpha > 0) {
+            ctx.save();
+            ctx.globalAlpha = flareAlpha * 0.8;
+            const handGlow = ctx.createRadialGradient(fsm.originX, fsm.originY, 1, fsm.originX, fsm.originY, 34);
+            handGlow.addColorStop(0, 'rgba(224, 242, 254, 0.85)');
+            handGlow.addColorStop(0.5, 'rgba(125, 211, 252, 0.35)');
+            handGlow.addColorStop(1, 'rgba(125, 211, 252, 0)');
+            ctx.fillStyle = handGlow;
+            ctx.beginPath();
+            ctx.arc(fsm.originX, fsm.originY, 34, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
           }
-          sp.x += sp.vx * dt;
-          sp.y += sp.vy * dt;
-          const spAlpha = 1 - sp.life / sp.maxLife;
+
+          // Render shimmering ribbon of Frozen ice dust & snowflakes streaming down toward ground
+          fsm.streamMotes.forEach((m, idx) => {
+            const localU = easeP - m.tOffset * 0.42;
+            if (localU < 0 || localU > 1) return;
+            const pt = evalStreamPoint(localU);
+            const curl = Math.sin(elapsed * m.speed + m.phase) * (8 + localU * 14);
+            const fadeTail = Math.max(0, 1 - (easeP - localU) * 2.2);
+
+            ctx.save();
+            ctx.globalAlpha = fadeTail * 0.92;
+            ctx.fillStyle = idx % 3 === 0 ? '#ffffff' : idx % 3 === 1 ? '#bae6fd' : '#7dd3fc';
+            ctx.shadowColor = '#7dd3fc';
+            ctx.shadowBlur = 7;
+            ctx.font = `${m.size}px "JetBrains Mono", monospace`;
+            ctx.fillText(m.char, pt.x + curl + m.spread * (1 - localU * 0.35), pt.y + Math.cos(m.phase + elapsed * 3) * 5);
+            ctx.restore();
+          });
+
+          // Bright leading ice-magic comet tip reaching the ground
+          const headPt = evalStreamPoint(easeP);
           ctx.save();
-          ctx.globalAlpha = spAlpha * 0.85;
-          ctx.fillStyle = '#bae6fd';
-          ctx.shadowColor = '#7dd3fc';
-          ctx.shadowBlur = 8;
-          ctx.font = '10px "JetBrains Mono", monospace';
-          ctx.fillText(sp.char, sp.x, sp.y);
+          ctx.fillStyle = '#e0f2fe';
+          ctx.shadowColor = '#38bdf8';
+          ctx.shadowBlur = 16;
+          ctx.font = 'bold 14px "JetBrains Mono", monospace';
+          ctx.fillText('❄', headPt.x, headPt.y);
           ctx.restore();
-        }
 
-        const smAlpha = fsm.age > holdDur ? Math.max(0, 1 - (fsm.age - holdDur) / fadeDur) : 1;
-        drawGroundSnowPatch(fsm.x, fsm.y, smAlpha, 1);
-        drawAsciiSnowman(fsm.x, fsm.y, true, elapsed, smAlpha, 1);
+          if (fsm.age >= castDur) {
+            fsm.phase = 'whirlwind';
+            fsm.age = 0;
+          }
+        } else if (fsm.phase === 'whirlwind') {
+          const whirlDur = 1.35;
+          const p = Math.min(1, fsm.age / whirlDur);
+          const buildP = smoothstep(0.18, 0.96, p);
 
-        if (fsm.age >= holdDur + fadeDur) {
-          fsm.phase = 'idle';
-          fsm.age = 0;
-          fsm.streamMotes = [];
-          fsm.whirlMotes = [];
-          fsm.burstSparks = [];
+          // Frosty ground mist splash spreading beneath the snowman on the floor
+          drawGroundSnowPatch(fsm.x, fsm.y, Math.min(1, p * 2.2), (0.75 + Math.sin(p * Math.PI) * 0.55) * fsm.scale);
+
+          // Snowman crystallizes upward out of the ground snow whirlwind
+          if (buildP > 0.05) {
+            drawAsciiSnowman(
+              fsm.x,
+              fsm.y,
+              fsm.facingRight,
+              elapsed + sIdx * 0.7,
+              buildP * 0.95,
+              fsm.scale * (0.75 + buildP * 0.25),
+            );
+          }
+
+          // Flying twig branches spiraling inward from the air into the snowman's sides (Frozen Olaf moment)
+          if (p < 0.82) {
+            const twigP = smoothstep(0.1, 0.78, p);
+            const leftTwigX = fsm.x - (1 - twigP) * 95 - 16;
+            const leftTwigY = fsm.y - 26 * (1 - twigP) - 18;
+            const rightTwigX = fsm.x + (1 - twigP) * 105 + 16;
+            const rightTwigY = fsm.y - 34 * (1 - twigP) - 18;
+            ctx.save();
+            ctx.globalAlpha = 0.9 * (1 - Math.max(0, (twigP - 0.85) * 6));
+            ctx.fillStyle = '#d6b48a';
+            ctx.shadowColor = '#bae6fd';
+            ctx.shadowBlur = 5;
+            ctx.font = 'bold 11px "JetBrains Mono", monospace';
+            ctx.fillText('\\_', leftTwigX, leftTwigY);
+            ctx.fillText('_/', rightTwigX, rightTwigY);
+            ctx.restore();
+          }
+
+          // Upward-twisting Frozen snow whirlwind rising from groundY around the forming snowman
+          const swirlFade = p > 0.75 ? Math.max(0, 1 - (p - 0.75) / 0.25) : 1;
+          fsm.whirlMotes.forEach((m, idx) => {
+            m.angle += m.angularSpeed * dt;
+            const hNorm = (m.heightNorm + p * 0.65) % 1;
+            const coneR = (48 - hNorm * 24) * m.radialJitter * (0.7 + (1 - p * 0.35) * 0.45);
+            const wx = fsm.x + Math.cos(m.angle) * coneR;
+            const wy = fsm.y + 18 - hNorm * 82;
+
+            ctx.save();
+            ctx.globalAlpha = swirlFade * (0.45 + (1 - hNorm) * 0.5);
+            ctx.fillStyle = idx % 3 === 0 ? '#ffffff' : idx % 3 === 1 ? '#bae6fd' : '#7dd3fc';
+            ctx.shadowColor = '#7dd3fc';
+            ctx.shadowBlur = 8;
+            ctx.font = `bold ${m.size}px "JetBrains Mono", monospace`;
+            ctx.fillText(m.char, wx, wy);
+            ctx.restore();
+          });
+
+          if (fsm.age >= whirlDur) {
+            fsm.phase = 'snowman';
+            fsm.age = 0;
+            fsm.streamMotes = [];
+            fsm.whirlMotes = [];
+            fsm.burstSparks = Array.from({ length: 22 }, (_, idx) => {
+              const a = (idx / 22) * Math.PI * 2 + Math.random() * 0.25;
+              const spd = 24 + Math.random() * 44;
+              return {
+                x: fsm.x,
+                y: fsm.y - 6,
+                vx: Math.cos(a) * spd,
+                vy: Math.sin(a) * spd - 12,
+                life: 0,
+                maxLife: 0.75 + Math.random() * 0.4,
+                char: idx % 2 === 0 ? '❄' : '✦',
+              };
+            });
+          }
+        } else {
+          const holdDur = 2.45;
+          const fadeDur = 0.55;
+
+          for (let i = fsm.burstSparks.length - 1; i >= 0; i--) {
+            const sp = fsm.burstSparks[i];
+            sp.life += dt;
+            if (sp.life >= sp.maxLife) {
+              fsm.burstSparks.splice(i, 1);
+              continue;
+            }
+            sp.x += sp.vx * dt;
+            sp.y += sp.vy * dt;
+            const spAlpha = 1 - sp.life / sp.maxLife;
+            ctx.save();
+            ctx.globalAlpha = spAlpha * 0.85;
+            ctx.fillStyle = '#bae6fd';
+            ctx.shadowColor = '#7dd3fc';
+            ctx.shadowBlur = 8;
+            ctx.font = '10px "JetBrains Mono", monospace';
+            ctx.fillText(sp.char, sp.x, sp.y);
+            ctx.restore();
+          }
+
+          const smAlpha = fsm.age > holdDur ? Math.max(0, 1 - (fsm.age - holdDur) / fadeDur) : 1;
+          if (smAlpha > 0.01) {
+            drawGroundSnowPatch(fsm.x, fsm.y, smAlpha, fsm.scale);
+            drawAsciiSnowman(fsm.x, fsm.y, fsm.facingRight, elapsed + sIdx * 0.7, smAlpha, fsm.scale);
+          }
+
+          if (fsm.age >= holdDur + fadeDur) {
+            expiredSnowmen.add(fsm);
+          }
         }
+      }
+
+      if (expiredSnowmen.size > 0) {
+        frostSnowmenRef.current = snowmen.filter((item) => !expiredSnowmen.has(item));
       }
 
       rafId = requestAnimationFrame(tick);
@@ -1669,6 +1996,8 @@ export const AsciiSnowScene: React.FC<AsciiSnowSceneProps> = ({
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
+      circleTrailsRef.current.clear();
+      frostSnowmenRef.current = [];
     };
   }, [active]);
 
